@@ -30,8 +30,22 @@ button { font: inherit; cursor: pointer; }
 kbd { font: 500 11px/1 var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; color: var(--muted); background: var(--panel); }
 .none { color: var(--muted); font-style: italic; }
 
-.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100vh; }
-aside { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); }
+.layout { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100vh; }
+aside { --rail-w: 68px; --feats-w: 276px; position: sticky; top: 0; width: 300px; height: 100vh; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); }
+aside.split { display: grid; width: calc(var(--rail-w) + var(--feats-w)); grid-template-columns: var(--rail-w) var(--feats-w); grid-template-rows: auto minmax(0, 1fr) auto; }
+aside.split .side { display: contents; }
+aside.split .side-head { grid-column: 2; grid-row: 1; margin: 0; padding: 50px 20px 22px; }
+aside.split #nav { grid-column: 1; grid-row: 1 / 4; padding: 46px 6px 0; border-right: 1px solid var(--line); }
+aside.split .feats { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; padding: 0 12px 20px; }
+aside.split .tally { grid-column: 2; grid-row: 3; }
+aside.split #nav .navnote, aside.split #nav .meta { display: none; }
+aside.split #nav button.lv { flex-direction: column; align-items: center; gap: 6px; padding: 11px 2px 9px; margin-bottom: 4px; }
+aside.split #nav button.lv .body { flex: none; }
+aside.split #nav button.lv .t { font: 600 12px/1 var(--ui); text-align: center; }
+aside.split #nav button.lv.active::before { top: 12px; bottom: 12px; }
+.feats button.whole { margin-top: 14px; }
+.feats button.whole .t { font: 600 13.5px/1.3 var(--ui); letter-spacing: 0; color: var(--muted); }
+.feats button.whole.active .t { color: var(--fg); }
 .side { flex: 1; min-height: 0; overflow: auto; padding: 50px 12px 20px; }
 .side-head { padding: 0 8px; margin-bottom: 26px; }
 .where { margin: 0 0 3px; font: var(--doc-em) 14px/1.4 var(--doc); color: var(--muted); }
@@ -78,7 +92,7 @@ nav .v.all, .badge.approved { color: var(--ok); }
 .theme:hover { background: var(--panel); color: var(--fg); }
 .theme.face { font: 600 14px/1 Charter, "Bitstream Charter", Georgia, serif; }
 :root[data-face="sans"] .theme.face { font-family: var(--ui); }
-@media (max-height: 620px) { aside { display: block; overflow: auto; } .side { overflow: visible; } }
+@media (max-height: 620px) { aside { display: block; overflow: auto; } .side { overflow: visible; } aside.split { display: grid; overflow: hidden; } }
 
 main { padding: 28px 40px 80px; min-width: 0; }
 .flash { animation: flash 1.8s ease-out; }
@@ -111,6 +125,7 @@ main { padding: 28px 40px 80px; min-width: 0; }
 .d4-sub .all { color: var(--ok); }
 .d4-feat > h2 { margin-top: 76px; }
 .d4-front + .d4-feat > h2 { margin-top: 44px; }
+.d4-s.bare { margin-top: 30px; }
 .d4-feat > h3 { margin: 26px 0 8px var(--doc-in); font: 600 14.5px var(--ui); }
 .d4-files { margin-top: 20px; }
 .d4-files > .fgroup:first-child { margin-top: 0; }
@@ -455,7 +470,12 @@ body.zoomed { overflow: hidden; }
 @media (max-width: 800px) {
   :root { --doc-in: 46px; }
   .layout { grid-template-columns: minmax(0, 1fr); }
-  aside { position: relative; display: block; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  aside, aside.split { position: relative; display: block; width: auto; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  aside.split .side-head { padding: 20px 20px 10px; }
+  aside.split #nav { display: flex; gap: 4px; padding: 0 12px 8px; border-right: 0; }
+  aside.split #nav button.lv { flex: 1; margin: 0; }
+  aside.split #nav button.lv.active::before { display: none; }
+  aside.split .feats { padding: 8px 12px 14px; border-top: 1px solid var(--line); }
   .side { overflow: visible; padding: 20px 12px 14px; }
   main { padding: 20px 16px 60px; }
   .d4 h1 { font-size: 29px; }

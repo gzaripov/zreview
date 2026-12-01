@@ -174,9 +174,9 @@ the code, and the reviewer signs them clause by clause, in this order:
   `behaviours`, each with the rules it `checks` and its `evidence`. The
   diagrams are read here, and so is `libraries`: everything the PR adds,
   upgrades or removes, `[]` when none.
-- **Code**, below the levels: every feature's description, entities, files
-  and test notes as one document. The reviewer opens it when a clause sends
-  them there, so the levels have to stand without it.
+- **Code**, below the levels: each feature's description, entities, files
+  and test notes, on a page of its own. The reviewer opens it when a clause
+  sends them there, so the levels have to stand without it.
 
 **Say where each statement comes from.** `"source": "stated"` with `from`
 naming the ticket, the PR description or the doc. `"decided"` for a call the

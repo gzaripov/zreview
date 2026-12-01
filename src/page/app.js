@@ -9,6 +9,8 @@
     { id: '@low', key: 'L', name: 'Low', title: 'How it behaves and is built', ask: 'Would a tester sign this off? Is every rule checked, and does every case check a rule?' },
   ].filter(l => !(ABSENT && l.id === '@high'));
   const CODE = '@code';
+  const lvOf = (key) => key.split('/')[0];
+  const partOf = (key) => { const i = key.indexOf('/'); return i < 0 ? null : key.slice(i + 1); };
 
   let monacoApi = null; const editors = new Map();   // Monaco, once its CDN load resolves; see below
 
@@ -151,19 +153,36 @@
   const badgeLabel = (b) => b === 'changes' ? 'changes requested' : b;
   const navBox = (b) => `<span class="nb ${{ approved: 'ok', changes: 'change', updated: 'moved' }[b] || ''}">${{ approved: '✓', changes: '✕', updated: '!' }[b] || ''}</span>`;
   const navWord = (b, title) => b === 'open' ? '' : `<span class="badge ${b}"${title ? ` title="${esc(title)}"` : ''}>${badgeLabel(b)}</span>`;
-  const side = document.querySelector('.side');
-  const navOpen = (nav) => {
-    nav.querySelectorAll('button').forEach(b => b.onclick = () => { current = b.dataset.id; location.hash = current; render(); });
-    const on = nav.querySelector('button.active');
-    if (!on || side.scrollHeight <= side.clientHeight) return;
-    const a = on.getBoundingClientRect(), b = side.getBoundingClientRect();
-    if (a.top < b.top) side.scrollTop -= b.top - a.top + 8;
-    else if (a.bottom > b.bottom) side.scrollTop += a.bottom - b.bottom + 8;
+  const side = document.querySelector('.side'), aside = document.querySelector('aside'), partsEl = document.getElementById('feats');
+  const keepInView = (on, box) => {
+    if (!on || box.scrollHeight <= box.clientHeight) return;
+    const a = on.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (a.top < b.top) box.scrollTop -= b.top - a.top + 8;
+    else if (a.bottom > b.bottom) box.scrollTop += a.bottom - b.bottom + 8;
   };
-  function navCode(f, i) {
+  const navOpen = (nav, box = side) => {
+    nav.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => { current = b.dataset.id; location.hash = current; render(); });
+    keepInView(nav.querySelector('button.active'), box);
+  };
+  function renderParts() {
+    const level = LAYERED ? lvOf(current) : null, split = (level === '@low' || level === CODE) && !!partOf(current);
+    aside.classList.toggle('split', split);
+    partsEl.hidden = !split;
+    if (!split) return;
+    partsEl.innerHTML = level === CODE ? data.features.map((f, i) => navCode(f, i, `${CODE}/${f.id}`)).join('') : LOW_PARTS.map(p => {
+      const ids = pageIds('@low', p), ok = ids.filter(x => dec(x) === 'ok').length, ch = ids.filter(x => dec(x) === 'change').length;
+      const b = ids.some(x => rowOf(x)?.was) ? 'updated' : ch ? 'changes' : ids.length && ok === ids.length ? 'approved' : 'open';
+      const f = featureOf(p), key = `@low/${p}`;
+      return `<button data-id="${esc(key)}" class="${f ? '' : 'whole '}${key === current ? 'active' : ''}">
+        ${navBox(b)}<span class="body"><span class="t">${f ? `<span class="id">${data.features.indexOf(f) + 1}</span>${esc(f.title)}` : 'The level as a whole'}</span>
+        ${f && ids.length ? `<span class="meta"><span class="cnt">${ok + ch} of ${ids.length} read</span>${navWord(b)}</span>` : ''}</span></button>`;
+    }).join('');
+    navOpen(partsEl, partsEl);
+  }
+  function navCode(f, i, key = f.id) {
     const s = state[f.id] || {}, n = (s.comments || []).length, v = viewedCount(f), upd = changedSince(f).length;
     const b = decisionBadge(s, upd);
-    return `<button data-id="${esc(f.id)}" class="code ${f.id === current ? 'active' : ''}">
+    return `<button data-id="${esc(key)}" class="code ${key === current ? 'active' : ''}">
       ${navBox(b)}<span class="body"><span class="t"><span class="id">${i + 1}</span>${esc(f.title)}</span>
       <span class="meta">${v.total ? `<span class="v ${v.seen === v.total ? 'all' : ''}">${v.seen} of ${v.total} viewed</span>` : ''}${n ? `<span class="c">${plural(n, 'comment')}</span>` : ''}${navWord(b, upd ? `${plural(upd, 'file')} changed since your decision` : '')}</span></span></button>`;
   }
@@ -173,14 +192,15 @@
     const n = st.reduce((sum, s) => sum + (s.comments || []).length, 0), done = st.filter(s => s.decision).length;
     const moved = fs.filter(f => state[f.id]?.decision && changedSince(f).length).length;
     const b = moved ? 'updated' : st.some(s => s.decision === 'changes') ? 'changes' : st.every(s => s.decision === 'approved') ? 'approved' : 'open';
-    return `<button data-id="${CODE}" class="lv ${current === CODE ? 'active' : ''}">
+    const cnt = total ? `${seen} of ${total} viewed` : `${done} of ${fs.length} decided`;
+    return `<button data-id="${CODE}" class="lv ${lvOf(current) === CODE ? 'active' : ''}" title="${esc(`${codeName}: ${cnt}`)}">
       ${navBox(b)}<span class="body"><span class="t">${codeName}</span>
-      <span class="meta"><span class="cnt">${total ? `${seen} of ${total} viewed` : `${done} of ${fs.length} decided`}</span>${n ? `<span class="c">${plural(n, 'comment')}</span>` : ''}${navWord(b, moved ? `${plural(moved, 'feature')} changed since your decision` : '')}</span></span></button>`;
+      <span class="meta"><span class="cnt">${cnt}</span>${n ? `<span class="c">${plural(n, 'comment')}</span>` : ''}${navWord(b, moved ? `${plural(moved, 'feature')} changed since your decision` : '')}</span></span></button>`;
   }
   function renderLevelNav(nav) {
     const levels = LEVELS.map(l => {
       const s = state[l.id] || {}, b = decisionBadge(s, levelMoved(l.id)), n = (s.comments || []).length, t = tallyOf(l.id);
-      return `<button data-id="${l.id}" class="lv ${l.id === current ? 'active' : ''}" title="${esc(l.title)}">
+      return `<button data-id="${l.id}" class="lv ${l.id === lvOf(current) ? 'active' : ''}" title="${esc(`${l.title}: ${t.n - t.open} of ${t.n} read`)}">
         ${navBox(b)}<span class="body"><span class="t">${l.name}</span>
         <span class="meta"><span class="cnt">${t.n - t.open} of ${t.n} read</span>${n ? `<span class="c">${plural(n, 'comment')}</span>` : ''}${navWord(b)}</span></span></button>`;
     }).join('');
@@ -193,7 +213,7 @@
   function renderNav() {
     const nav = document.getElementById('nav');
     if (LAYERED) return renderLevelNav(nav);
-    nav.innerHTML = data.features.map(navCode).join('');
+    nav.innerHTML = data.features.map((f, i) => navCode(f, i)).join('');
     navOpen(nav);
     const total = data.features.length, a = data.features.filter(f => state[f.id]?.decision === 'approved').length,
           c = data.features.filter(f => state[f.id]?.decision === 'changes').length;
@@ -302,7 +322,7 @@
       if (s.entities[name] !== undefined && s.entities[name] !== h) { out.entities.add(name); out.any = true; }
     }
     if (s.diagrams !== undefined && s.diagrams !== hashStr(JSON.stringify(f.diagrams || []))) { out.diagrams = true; out.any = true; }
-    out.newFiles = s.files ? (f.files || []).filter(x => !(x.path in s.files)).map(x => x.path) : [];
+    out.newFiles = s.files && s.text ? (f.files || []).filter(x => !(x.path in s.files)).map(x => x.path) : [];
     if (out.newFiles.length) out.any = true;
     for (const file of f.files || []) {
       const was = s.files?.[file.path];
@@ -958,8 +978,7 @@
     }
   }
 
-  function commentList(f, what = 'feature') {
-    const cs = entry(f.id).comments;
+  function commentList(f, what = 'feature', cs = entry(f.id).comments) {
     if (!cs.length) return `<p class="none">No comments on this ${what}.</p>`;
     return cs.map(c => `<div class="cm">
       <div class="who"><span class="where">${c.kind === 'line' ? `${esc(c.file)}:${c.line} (${c.side})` : c.kind === 'file' ? esc(c.file) : esc(c.section)}</span>${delBtn(c)}</div>
@@ -985,7 +1004,7 @@
   const KIND = { goal: 'Goal', 'non-goal': 'Out of scope', rule: 'Rule', behaviour: 'Behaviour' };
   const PROOF = { test: 'A test in this PR', stand: 'Seen on a stand', reading: 'Read in the code, no test', none: 'Not covered' };
   const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl ';
-  const clauses = new Map(), sections = {}, order = {};
+  const clauses = new Map(), sections = {}, order = {}, clausePart = new Map();
   if (LAYERED) {
     const put = (level, sec, kind, src, id = src.id) => { clauses.set(id, { id, level, kind, src }); sec.ids.push(id); };
     const high = [], mid = [], low = [];
@@ -1014,7 +1033,11 @@
       sections[level] = list;
       order[level] = list.flatMap(s => s.ids);
     }
+    for (const sec of low) for (const id of sec.ids) clausePart.set(id, sec.feature ? sec.feature.id : '*');
   }
+  const LOW_PARTS = LAYERED ? [...data.features.map(f => f.id), '*'] : [];
+  const pageIds = (level, part) => part == null ? order[level] || [] : (order[level] || []).filter(id => clausePart.get(id) === part);
+  const partName = (part) => { const f = featureOf(part); return f ? `${data.features.indexOf(f) + 1}. ${f.title}` : 'The level as a whole'; };
   const unserved = new Set(data.alignment?.unserved || []), unchecked = new Set(data.alignment?.unchecked || []);
   const around = (level) => level === '@high' ? [data.purpose.summary, data.purpose.domain, data.purpose.sources, ...(data.pr.exposure ? [data.pr.exposure] : [])]
     : level === '@mid' ? data.features.map(f => [f.title, (f.entities || []).map(e => [e.label, e.change, e.summary]), f.screenshots?.caption])
@@ -1161,24 +1184,25 @@
       ${pic}${pic && (asked || tools) ? `<div class="d4-after">${asked}${tools}</div>` : ''}
     </div>`;
   }
-  function sectionHtml(level, sec, cur) {
+  function sectionHtml(level, sec, cur, bare) {
     const f = sec.feature, more = [];
     if (f && level === '@mid') {
       const ents = (f.entities || []).filter(e => e.label);
       if (ents.length) more.push(`<p class="d4-lead">It adds or changes:</p><ul class="d4-ents">${ents.map(e => `<li><b>${esc(e.label)}</b><i>${esc(e.change || '')}</i>${inl(e.summary || '')}</li>`).join('')}</ul>`);
     }
     const wide = !f ? '' : level === '@mid' && f.screenshots ? shots(f.screenshots) : level === '@low' && (f.diagrams || []).length ? f.diagrams.map(figure).join('') : '';
-    return `<section class="d4-s"><h2>${sec.n ? `${sec.n}. ` : ''}${esc(sec.title)}</h2>
+    return `<section class="d4-s${bare ? ' bare' : ''}">${bare ? '' : `<h2>${sec.n ? `${sec.n}. ` : ''}${esc(sec.title)}</h2>`}
       ${sec.ids.map(id => clauseHtml(id, cur)).join('') || `<p class="d4-none">${inl(sec.none || '')}</p>`}
       ${more.length ? `<div class="d4-extra">${more.join('')}</div>` : ''}
       ${wide ? `<div class="d4-wide">${wide}</div>` : ''}
       ${f ? `<p class="d4-extra"><a class="d4-link" href="#${esc(f.id)}" target="_self">${PLAN ? 'This part of the plan' : 'The code of this feature'}</a></p>` : ''}
     </section>`;
   }
-  function briefHtml(level) {
+  function briefHtml(level, f) {
     const al = data.alignment || {}, out = [];
     const call = (html) => out.push(`<p class="call">${html}</p>`), quiet = (html) => out.push(`<p>${html}</p>`);
-    const derived = (al.derived || []).filter(x => x.level === (level === '@mid' ? 'mid' : 'low')).map(x => x.id);
+    const mine = (id) => !f || (f.behaviours || []).some(b => b.id === id) || (f.rules || []).some(r => r.id === id);
+    const derived = (al.derived || []).filter(x => x.level === (level === '@mid' ? 'mid' : 'low') && mine(x.id)).map(x => x.id);
     if (level === '@mid') {
       const rules = data.features.flatMap(f => f.rules || []);
       const decided = rules.filter(r => r.source === 'decided'), inferred = rules.filter(r => r.source === 'inferred');
@@ -1188,10 +1212,11 @@
       if (decided.length) quiet(`${plural(decided.length, 'rule is', 'rules are')} the author’s own call: ${drefs(decided.map(r => r.id))}.`);
       if (inferred.length) quiet(`${plural(inferred.length, 'rule is', 'rules are')} read off the change, written down nowhere: ${drefs(inferred.map(r => r.id))}.`);
     } else if (level === '@low') {
-      const ev = al.evidence || {}, n = ['test', 'stand', 'reading', 'none'].reduce((sum, k) => sum + (ev[k] || 0), 0);
+      const ev = !f ? al.evidence || {} : (f.behaviours || []).reduce((n, b) => (n[b.evidence?.by] = (n[b.evidence?.by] || 0) + 1, n), {});
+      const n = ['test', 'stand', 'reading', 'none'].reduce((sum, k) => sum + (ev[k] || 0), 0), unchecked = (al.unchecked || []).filter(mine);
       if (n) quiet(`How the ${plural(n, 'behaviour is', 'behaviours are')} known: ${ev.test || 0} by a test, ${ev.stand || 0} on a stand, ${ev.reading || 0} by reading the code, ${ev.none || 0} not covered.`);
-      if (al.unchecked?.length) call(`No behaviour checks ${drefs(al.unchecked)}. Until one does, the rule is a promise.`);
-      else quiet('Every rule has a behaviour that checks it.');
+      if (unchecked.length) call(`No behaviour checks ${drefs(unchecked)}. Until one does, the rule is a promise.`);
+      else if (!f || (f.rules || []).length) quiet(`Every rule${f ? ' of this feature' : ''} has a behaviour that checks it.`);
       if (derived.length) call(`${drefs(derived)} ${derived.length === 1 ? 'checks' : 'check'} no rule. Keep it, drop it, or add the rule above.`);
     }
     return out.join('');
@@ -1212,8 +1237,25 @@
       ${onward}${below}
     </section>`;
   }
-  function levelHtml(level) {
+  const nextPart = (part) => {
+    const i = LOW_PARTS.indexOf(part);
+    return [...LOW_PARTS.slice(i + 1), ...LOW_PARTS.slice(0, i)].find(p => pageIds('@low', p).some(x => !dec(x)));
+  };
+  function partClosing(level, part) {
+    const ids = pageIds(level, part);
+    if (ids.some(x => !dec(x))) return '';
+    const asks = ids.filter(x => dec(x) === 'change'), next = nextPart(part);
+    return `<section class="d4-closing ${asks.length ? 'has' : 'clean'}" id="closing">
+      <h3>${esc(partName(part))} is read: ${ids.length - asks.length} signed${asks.length ? `, ${plural(asks.length, 'change')} requested` : ''}.</h3>
+      ${asks.length ? `<ul>${asks.map(x => `<li><b>${esc(clauseName(clauses.get(x)))}</b>${esc(rowOf(x).note)}</li>`).join('')}</ul>` : ''}
+      ${next ? `<a class="d4-btn" href="#${level}/${esc(next)}" target="_self">Go on to ${esc(partName(next))}</a>` : ''}
+    </section>`;
+  }
+  function levelHtml(level, part = null) {
     const L = LEVELS.find(l => l.id === level), above = LEVELS[LEVELS.indexOf(L) - 1], t = tallyOf(level), cur = at(level), p = data.purpose;
+    const f = part ? featureOf(part) : null, ids = pageIds(level, part), left = ids.filter(x => !dec(x)).length;
+    const secs = part == null ? sections[level] : sections[level].filter(sec => (sec.feature ? sec.feature.id : '*') === part);
+    const said = entry(level).comments.filter(c => part == null || (clausePart.get(c.section) ?? '*') === part);
     const upper = above && state[above.id]?.decision;
     const gate = above && upper !== 'approved' ? `<p class="d4-gate">${upper === 'changes' ? `You asked for changes on ${above.name}.` : `${above.name} is not signed off yet.`} This level is read against it, so what is here may still move. <a href="#${above.id}" target="_self">Back to ${above.name}</a></p>` : '';
     const source = (s) => `<p class="d4-src ${s.read ? '' : 'unread'}"><b>${s.read ? 'Read' : 'Not read'}</b>${s.url ? `<a href="${esc(s.url)}">${esc(s.label)}</a>` : esc(s.label)}.${s.note ? ` ${inl(s.note)}` : ''}</p>`;
@@ -1225,14 +1267,16 @@
       ? 'The margin says how each behaviour is known. A note with a bar beside it needs your judgment. A behaviour shows its steps and its proof when you are on it, and you can sign it only then.'
       : 'A margin note with a bar beside it needs your judgment. The clause you are on also shows where it comes from and what it connects to.';
     const keys = submitted ? '' : `<ul class="d4-keys"><li><kbd>↵</kbd>sign and go on</li><li><kbd>X</kbd>request a change</li><li><kbd>U</kbd>undo</li><li><kbd>J</kbd><kbd>K</kbd>move down, up</li><li><kbd>N</kbd>next unsigned</li><li><kbd>F</kbd>other typeface</li></ul>`;
-    const bar = submitted || !t.open ? '' : `<div class="d4-bar"><button type="button" class="d4-btn" data-act="next">Next unsigned clause <kbd>N</kbd></button><span>${t.open} of ${t.n} left</span></div>`;
-    return `<div class="d4w"><article class="d4">
-      <header class="d4-h"><p class="d4-lv">${L.name} level</p><h1>${esc(L.title)}</h1><p class="d4-ask">${esc(L.ask)}</p></header>
+    const bar = submitted || !t.open ? '' : `<div class="d4-bar"><button type="button" class="d4-btn" data-act="next">Next unsigned clause <kbd>N</kbd></button><span>${part == null ? `${t.open} of ${t.n} left` : left ? `${left} of ${ids.length} left` : `${plural(t.open, 'clause')} left in ${L.name}`}</span></div>`;
+    const head = f ? `<p class="d4-lv">${L.name} level · ${data.features.indexOf(f) + 1} of ${data.features.length}</p><h1>${esc(f.title)}</h1>`
+      : `<p class="d4-lv">${L.name} level</p><h1>${esc(L.title)}</h1>`;
+    return `<div class="d4w"><article class="d4${f ? ' d4-part' : ''}">
+      <header class="d4-h">${head}<p class="d4-ask">${esc(L.ask)}</p></header>
       ${gate}${lede}
-      <div class="d4-front"><div class="d4-legend"><p>${legend}</p>${briefHtml(level)}</div>${keys}</div>
-      ${sections[level].map(sec => sectionHtml(level, sec, cur)).join('')}
-      ${entry(level).comments.length ? `<section class="d4-comments"><h2>Comments</h2>${commentList({ id: level }, 'level')}</section>` : ''}
-      ${closingHtml(level)}
+      <div class="d4-front"><div class="d4-legend"><p>${legend}</p>${briefHtml(level, f)}</div>${keys}</div>
+      ${secs.map(sec => sectionHtml(level, sec, cur, !!f)).join('')}
+      ${said.length ? `<section class="d4-comments"><h2>Comments</h2>${commentList({ id: level }, 'level', said)}</section>` : ''}
+      ${part == null || !t.open ? closingHtml(level) : partClosing(level, part)}
     </article>${bar}</div>`;
   }
 
@@ -1255,9 +1299,10 @@
   const clauseEl = (id) => id ? main.querySelector(`[data-item="${CSS.escape(id)}"]`) : null;
   const inView = (id) => { const box = clauseEl(id)?.getBoundingClientRect(); return !!box && box.top >= 0 && box.top < innerHeight - 110; };
   function drawLevel(how, anchor) {
-    const level = shownId, top = clauseEl(anchor)?.getBoundingClientRect().top;
+    const level = lvOf(shownId), top = clauseEl(anchor)?.getBoundingClientRect().top;
     pop.hidden = true;
-    main.innerHTML = levelHtml(level);
+    main.innerHTML = levelHtml(level, partOf(shownId));
+    renderParts();
     main.querySelector('.d4w').onclick = levelClick;
     drawFigures();
     const note = document.getElementById('d4-note');
@@ -1273,7 +1318,7 @@
     else if (now && top !== undefined) scrollBy(0, now.getBoundingClientRect().top - top);
   }
   function decide(id, record, viaKey) {
-    const c = clauses.get(id), ids = order[c.level];
+    const c = clauses.get(id), ids = pageIds(c.level, partOf(shownId));
     (entry(c.level).rows ||= {})[id] = { ...record, hash: clauseHash(c), seen: clauseText(c), at: Date.now() };
     composing = null;
     const open = (x) => x !== id && !dec(x);
@@ -1308,18 +1353,20 @@
     drawLevel(viaKey ? 'center' : 'anchor', id);
   }
   function move(step) {
-    const ids = order[shownId], i = ids.indexOf(at(shownId));
-    pick(ids[Math.max(0, Math.min(ids.length - 1, i + step))], true);
+    const level = lvOf(shownId), ids = pageIds(level, partOf(shownId)), i = ids.indexOf(at(level));
+    if (ids.length) pick(ids[Math.max(0, Math.min(ids.length - 1, i + step))], true);
   }
   function nextOpen() {
-    const ids = order[shownId], id = at(shownId), open = (x) => !dec(x);
-    const next = open(id) && !inView(id) ? id : ids.slice(ids.indexOf(id) + 1).find(open) || ids.find(open);
-    if (next) pick(next, true);
+    const level = lvOf(shownId), part = partOf(shownId), ids = pageIds(level, part), id = at(level), open = (x) => !dec(x);
+    const next = ids.includes(id) && open(id) && !inView(id) ? id : ids.slice(ids.indexOf(id) + 1).find(open) || ids.find(open);
+    if (next) return pick(next, true);
+    const there = part == null ? null : nextPart(part);
+    if (there) go(level, pageIds(level, there).find(open));
   }
   let pendingCode = null;
   function goCode(id, path, find) {
     pendingCode = { id, path, find };
-    current = CODE; location.hash = CODE; render();
+    current = `${CODE}/${id}`; location.hash = current; render();
   }
   function levelClick(e) {
     const ref = e.target.closest('[data-go]');
@@ -1327,12 +1374,12 @@
     const code = e.target.closest('[data-code]');
     if (code) { e.preventDefault(); goCode(code.getAttribute('href').slice(1), code.dataset.code, code.dataset.find); return; }
     const del = e.target.closest('[data-del]');
-    if (del) { const cs = entry(shownId).comments; cs.splice(cs.findIndex(c => c.id === del.dataset.del), 1); save(); render(); return; }
+    if (del) { const cs = entry(lvOf(shownId)).comments; cs.splice(cs.findIndex(c => c.id === del.dataset.del), 1); save(); render(); return; }
     const b = e.target.closest('[data-act]');
     if (!b || b.disabled) return;
     const act = b.dataset.act, id = b.dataset.id;
     if (e.target.closest('.d4-compose') && !b.closest('.d4-compose')) return;
-    if (act === 'pick') { if (!String(getSelection()) && !e.target.closest('a') && id !== at(shownId)) pick(id); return; }
+    if (act === 'pick') { if (!String(getSelection()) && !e.target.closest('a') && id !== at(lvOf(shownId))) pick(id); return; }
     if (act === 'next') return nextOpen();
     if (submitted) return;
     if (act === 'sign') return dec(id) === 'ok' ? undo(id) : dec(id) === 'change' ? ask(id) : decide(id, { d: 'ok' });
@@ -1345,14 +1392,14 @@
   const onLevel = () => LAYERED && current.startsWith('@') && shownId === current && !focusOpen() && zoom.hidden;
   function levelKey(e) {
     const t = e.target;
-    if (shownId === CODE) return codeKey(e);
+    if (lvOf(shownId) === CODE) return codeKey(e);
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) {
       if (t.id !== 'd4-note' || e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return false;
       e.preventDefault(); saveAsk(true);
       return true;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, id = at(shownId);
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, id = at(lvOf(shownId));
     const acts = k === 'Enter' || k === 'x' || k === 'u';
     if (k === 'Enter' && t.closest?.('button, a, summary')) return false;
     if (k === 'j') move(1);
@@ -1376,20 +1423,22 @@
     el.scrollIntoView({ block: 'center' });
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
-  function go(id, item) {
+  function go(level, item) {
     pendingItem = item || null;
-    if (current !== id || shownId !== id) { current = id; location.hash = id; return; }
+    const key = level === '@low' && item ? `${level}/${clausePart.get(item) || '*'}` : level;
+    if (current !== key || shownId !== key) { current = key; location.hash = key; return; }
     render();
   }
   function bindRefs(root) {
     root.querySelectorAll('[data-go]').forEach(b => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const it = items.get(b.dataset.go); if (it) go(it.level, b.dataset.go); });
   }
 
-  function renderLevel(id) {
-    const arriving = shownId !== id;
-    shownId = id;
+  function renderLevel(key) {
+    const arriving = shownId !== key, level = lvOf(key), ids = pageIds(level, partOf(key));
+    shownId = key;
     if (arriving) composing = null;
-    if (pendingItem && clauses.get(pendingItem)?.level === id) { cursor[id] = pendingItem; composing = null; }
+    if (pendingItem && clauses.get(pendingItem)?.level === level) { cursor[level] = pendingItem; composing = null; }
+    else if (ids.length && !ids.includes(cursor[level])) cursor[level] = ids.find(x => !dec(x)) || ids[0];
     drawLevel();
     if (arriving && !pendingItem) scrollTo(0, 0);
     reveal();
@@ -1530,15 +1579,15 @@
     bindRefs(root);
   }
 
-  function featureSection(f, i, cur) {
+  function featureSection(f, i, cur, bare) {
     const w = featureView(f, { cur }), rules = f.rules || [], cases = f.behaviours || [];
     const behind = [rules.length ? dref(f.id, plural(rules.length, 'rule'), true) : '', cases.length ? dref(cases[0].id, plural(cases.length, 'behaviour'), true) : ''].filter(Boolean);
     const sub = [
       behind.length ? `Behind ${behind.join(' and ')}.` : '',
       w.v.total ? `<span class="${w.v.seen === w.v.total ? 'all' : ''}">${w.v.seen} of ${plural(w.v.total, 'file')} viewed.</span>${w.flat.length ? ' <button type="button" class="focusbtn">Focus review</button>' : ''}` : '',
     ].filter(Boolean).join(' ');
-    return `<section class="d4-s d4-feat" data-feature="${esc(f.id)}">
-      <h2>${i + 1}. ${esc(f.title)}</h2>
+    return `<section class="d4-s d4-feat${bare ? ' bare' : ''}" data-feature="${esc(f.id)}">
+      ${bare ? '' : `<h2>${i + 1}. ${esc(f.title)}</h2>`}
       ${w.bar}
       ${sub ? `<p class="d4-sub">${sub}</p>` : ''}
       ${w.row('d4-prose', 'description', md(f.description))}
@@ -1549,43 +1598,57 @@
       ${w.verdict}
     </section>`;
   }
-  function codeClosing() {
-    if (codeOrder().some(unitOpen)) return '';
-    const asks = data.features.filter(f => state[f.id]?.decision === 'changes'), ok = data.features.length - asks.length;
+  const unitsOf = (f) => codeOrder().filter(k => unitOf(k).f === f);
+  const shownFeature = () => featureOf(partOf(shownId) || '');
+  const nextFeature = (f) => {
+    const fs = data.features, i = fs.indexOf(f);
+    return [...fs.slice(i + 1), ...fs.slice(0, i)].find(x => unitsOf(x).some(unitOpen));
+  };
+  function codeClosing(f) {
+    if (unitsOf(f).some(unitOpen)) return '';
+    const next = codeOrder().some(unitOpen) && nextFeature(f);
+    if (next) {
+      const asked = state[f.id]?.decision === 'changes';
+      return `<section class="d4-closing ${asked ? 'has' : 'clean'}" id="closing">
+        <h3>${asked ? 'You asked for a change here.' : `The ${codeName.toLowerCase()} of this ${PLAN ? 'part' : 'feature'} is read.`}</h3>
+        <a class="d4-btn" href="#${CODE}/${esc(next.id)}" target="_self">Go on to ${data.features.indexOf(next) + 1}. ${esc(next.title)}</a>
+      </section>`;
+    }
+    const asks = data.features.filter(x => state[x.id]?.decision === 'changes'), ok = data.features.length - asks.length;
     const rest = LEVELS.filter(l => tallyOf(l.id).open);
     const onward = rest.length ? `<p>Still to read: ${rest.map(l => `<a href="#${l.id}" target="_self">${l.name}</a>`).join(', ')}.</p>`
       : SERVED && !submitted ? `<button type="button" class="d4-btn go" data-act="submit">Submit the review</button>`
       : '';
     return `<section class="d4-closing ${asks.length ? 'has' : 'clean'}" id="closing">
       <h3>The ${codeName.toLowerCase()} is read: ${ok} signed${asks.length ? `, ${plural(asks.length, 'change')} requested` : ''}.</h3>
-      ${asks.length ? `<ul>${asks.map(f => `<li><b>${esc(f.title)}</b>${esc(state[f.id].note || '')}</li>`).join('')}</ul>` : ''}
+      ${asks.length ? `<ul>${asks.map(x => `<li><b>${esc(x.title)}</b>${esc(state[x.id].note || '')}</li>`).join('')}</ul>` : ''}
       ${onward}
     </section>`;
   }
-  function codeHtml() {
-    const cur = codeAt(), fs = data.features, counts = fs.map(viewedCount), part = PLAN ? 'part' : 'feature';
-    const total = counts.reduce((n, v) => n + v.total, 0), seen = counts.reduce((n, v) => n + v.seen, 0);
-    const unsigned = fs.filter(f => !state[f.id]?.decision).length;
-    const legend = `${submitted ? '' : `<p>Select any text to comment on it${total ? ', or click a line of the diff' : ''}.</p>`}
+  function codeHtml(f) {
+    const cur = codeAt(), fs = data.features, i = fs.indexOf(f), v = viewedCount(f), part = PLAN ? 'part' : 'feature';
+    const left = data.features.filter(x => unitsOf(x).some(unitOpen)).length;
+    const legend = `${submitted ? '' : `<p>Select any text to comment on it${v.total ? ', or click a line of the diff' : ''}.</p>`}
       <p>Reading this is optional: the review is decided on the levels. A change requested here still sends it back.</p>`;
     const keys = submitted ? '' : `<ul class="d4-keys"><li><kbd>↵</kbd>tick and go on</li><li><kbd>C</kbd>comment on the file</li><li><kbd>X</kbd>request a change</li><li><kbd>U</kbd>undo</li><li><kbd>J</kbd><kbd>K</kbd>move down, up</li><li><kbd>N</kbd>next unread</li><li><kbd>F</kbd>other typeface</li></ul>`;
-    const bar = submitted || !codeOrder().some(unitOpen) ? '' : `<div class="d4-bar"><button type="button" class="d4-btn" data-act="next">${seen < total ? 'Next unread' : 'Next unsigned'} <kbd>N</kbd></button><span>${seen < total ? `${total - seen} of ${total} files left` : `${plural(unsigned, part)} left to sign`}</span></div>`;
-    return `<div class="d4w"><article class="d4 d4-code d4-all">
-      <header class="d4-h"><p class="d4-lv">${codeName}</p><h1>${PLAN ? 'How it will be built' : 'What was written'}</h1><p class="d4-ask">${PLAN ? 'Is this how it should be built?' : 'Does the code do what the levels say?'}</p></header>
+    const here = v.seen < v.total ? `${v.total - v.seen} of ${plural(v.total, 'file')} left` : !state[f.id]?.decision ? `This ${part} is left to sign` : `${plural(left, part)} left`;
+    const bar = submitted || !left ? '' : `<div class="d4-bar"><button type="button" class="d4-btn" data-act="next">${v.seen < v.total || codeOrder().some(k => unitOf(k).file && unitOpen(k)) ? 'Next unread' : 'Next unsigned'} <kbd>N</kbd></button><span>${here}</span></div>`;
+    return `<div class="d4w"><article class="d4 d4-code d4-part">
+      <header class="d4-h"><p class="d4-lv">${codeName} · ${i + 1} of ${fs.length}</p><h1>${esc(f.title)}</h1><p class="d4-ask">${PLAN ? 'Is this how it should be built?' : 'Does the code do what the levels say?'}</p></header>
       <div class="d4-front"><div class="d4-legend">${legend}</div>${keys}</div>
-      ${fs.map((f, i) => featureSection(f, i, cur)).join('')}
-      ${codeClosing()}
+      ${featureSection(f, i, cur, true)}
+      ${codeClosing(f)}
     </article>${bar}</div>`;
   }
 
   let codeShow = null;
   const sectionOf = (id) => [...main.querySelectorAll('.d4-feat')].find(x => x.dataset.feature === id);
   const keepSpot = () => {
-    const el = [...main.querySelectorAll('[data-unit], .d4-feat > h2')].find(x => x.getBoundingClientRect().bottom > 0);
+    const el = [...main.querySelectorAll('[data-unit], .d4-h')].find(x => x.getBoundingClientRect().bottom > 0);
     if (!el) return () => {};
-    const top = el.getBoundingClientRect().top, unit = el.dataset.unit, id = el.closest('.d4-feat').dataset.feature;
+    const top = el.getBoundingClientRect().top, unit = el.dataset.unit;
     return () => {
-      const now = unit ? unitEl(unit) : sectionOf(id)?.querySelector('h2');
+      const now = unit ? unitEl(unit) : main.querySelector('.d4-h');
       if (now) scrollBy(0, now.getBoundingClientRect().top - top);
     };
   };
@@ -1596,29 +1659,33 @@
     unitEl(key)?.classList.add('cur');
   }
   function renderCode(turn) {
-    const arriving = shownId !== CODE, want = pendingCode, show = codeShow;
+    const key = current, f = featureOf(partOf(key)), arriving = shownId !== key, want = pendingCode, show = codeShow;
     pendingCode = null; codeShow = null;
-    shownId = CODE;
+    shownId = key;
     pop.hidden = true;
-    const target = want && featureOf(want.id), sought = target && want.path ? (target.files || []).find(x => x.path === want.path) : null;
-    if (sought) { (expanded[target.id] ||= new Map()).set(sought.path, true); cursor[CODE] = unitKey(target, sought); }
+    const target = want && want.id === f.id ? f : null, sought = target && want.path ? (f.files || []).find(x => x.path === want.path) : null;
+    if (sought) { (expanded[f.id] ||= new Map()).set(sought.path, true); cursor[CODE] = unitKey(f, sought); }
+    const mine = unitsOf(f);
+    if (!mine.includes(codeAt())) cursor[CODE] = mine.find(unitOpen) || mine[0];
     const settle = arriving || target || show ? null : keepSpot();
-    main.innerHTML = codeHtml();
+    main.innerHTML = codeHtml(f);
+    renderParts();
     main.querySelector('.d4w').onclick = codeClick;
     main.querySelectorAll('.d4-feat').forEach(sec => bindFeature(sec, featureOf(sec.dataset.feature)));
     const place = () => {
       if (target) {
-        const el = sought ? unitEl(unitKey(target, sought)) : null;
+        const el = sought ? unitEl(unitKey(f, sought)) : null;
         const line = el && want.find && [...el.querySelectorAll('.dl:not(.del) .code')].find(c => c.textContent.includes(want.find))?.parentElement;
         line?.classList.add('found');
-        (line || el || sectionOf(target.id))?.scrollIntoView({ block: line ? 'center' : 'start' });
+        if (line || el) (line || el).scrollIntoView({ block: line ? 'center' : 'start' });
+        else scrollTo(0, 0);
       } else if (show === 'closing') main.querySelector('#closing')?.scrollIntoView({ block: 'center' });
       else if (show) showUnit(show);
       else if (arriving) scrollTo(0, 0);
       else settle();
       return scrollY;
     };
-    const mount = () => mountEditors(data.features.map(f => [f, sectionOf(f.id)]).filter(([, sec]) => sec));
+    const mount = () => mountEditors([[f, sectionOf(f.id)]].filter(([, sec]) => sec));
     mount();
     const placed = place();
     if (!monacoApi) monacoReady.then(() => {
@@ -1635,20 +1702,24 @@
     return true;
   }
   function codePick(key) {
+    const { f } = unitOf(key);
+    if (f !== shownFeature()) { arrive(key); current = `${CODE}/${f.id}`; location.hash = current; return render(); }
     if (arrive(key)) return render();
     codeShow = null;
     markCursor(key); showUnit(key);
   }
   function codeMove(step) {
-    const ids = codeOrder(), i = ids.indexOf(codeAt());
-    codePick(ids[Math.max(0, Math.min(ids.length - 1, i + step))]);
+    const ids = unitsOf(shownFeature()), i = ids.indexOf(codeAt());
+    if (ids.length) codePick(ids[Math.max(0, Math.min(ids.length - 1, i + step))]);
   }
   function codeNext() {
-    const ids = codeOrder(), key = codeAt();
-    const next = unitOpen(key) && !unitInView(key) ? key : ids.slice(ids.indexOf(key) + 1).find(unitOpen) || ids.find(unitOpen);
-    if (next) codePick(next);
+    const f = shownFeature(), ids = unitsOf(f), key = codeAt();
+    const here = ids.includes(key) && unitOpen(key) && !unitInView(key) ? key : ids.slice(ids.indexOf(key) + 1).find(unitOpen) || ids.find(unitOpen);
+    if (here) return codePick(here);
+    const next = nextFeature(f);
+    if (next) codePick(unitsOf(next).find(unitOpen));
   }
-  const codeAfter = (key) => { const ids = codeOrder(); return ids.slice(ids.indexOf(key) + 1).find(unitOpen) || ids.find(x => x !== key && unitOpen(x)); };
+  const codeAfter = (key) => { const ids = unitsOf(unitOf(key).f); return ids.slice(ids.indexOf(key) + 1).find(unitOpen) || ids.find(x => x !== key && unitOpen(x)); };
   function codeDone(key) {
     const { f, file } = unitOf(key), next = codeAfter(key);
     if (next) arrive(next); else codeShow = 'closing';
@@ -1692,17 +1763,23 @@
     return true;
   }
 
+  function resolveKey(key) {
+    const f = featureOf(key), level = lvOf(key), part = partOf(key);
+    if (f) { pendingCode ||= { id: f.id }; return `${CODE}/${f.id}`; }
+    if (level === CODE && data.features.length) return featureOf(part) ? key : `${CODE}/${unitOf(codeAt()).f.id}`;
+    if (level === '@low') return LOW_PARTS.includes(part) ? key : `@low/${clausePart.get(at('@low')) || LOW_PARTS[0]}`;
+    return LEVELS.some(l => l.id === key) ? key : LEVELS[0].id;
+  }
   function render() {
     const turn = ++renderCount;
     if (LAYERED) {
-      const f = featureOf(current);
-      if (f) { pendingCode ||= { id: f.id }; current = CODE; history.replaceState(null, '', `#${CODE}`); }
-      if (!LEVELS.some(l => l.id === current) && !(current === CODE && data.features.length)) current = LEVELS[0].id;
+      current = resolveKey(current);
+      if (location.hash.slice(1) !== current) history.replaceState(null, '', `#${current}`);
     }
-    if (noting && noting.id !== current && current !== CODE) noting = null;
+    if (noting && current !== noting.id && current !== `${CODE}/${noting.id}`) noting = null;
     renderNav();
     closeComposer();
-    if (LAYERED && current === CODE) return renderCode(turn);
+    if (LAYERED && lvOf(current) === CODE) return renderCode(turn);
     if (LAYERED) return renderLevel(current);
     const f = featureOf(current) || data.features[0];
     if (!f) { main.innerHTML = '<p class="none">No features in review.json.</p>'; return; }
@@ -1915,7 +1992,7 @@
     Object.assign(selbtn.style, { left: `${r.left + scrollX}px`, top: `${r.top + scrollY - 34}px` });
     selbtn.hidden = false;
     selbtn.onclick = () => {
-      const unit = region.closest('[data-feature]')?.dataset.feature || shownId;
+      const unit = region.closest('[data-feature]')?.dataset.feature || lvOf(shownId);
       const c = makeComposer(quote, (body) => { entry(unit).comments.push({ id: uid(), kind: 'text', section: region.dataset.section, quote, body, at: Date.now() }); save(); render(); }, 'float');
       Object.assign(c.style, { left: `${r.left + scrollX}px`, top: `${r.bottom + scrollY + 6}px` });
       document.body.appendChild(c); c.querySelector('textarea').focus();

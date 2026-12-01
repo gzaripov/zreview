@@ -196,7 +196,9 @@ code, and you read them top down:
 | **Mid** | What does the product do? | per feature: the scenario and its rules, in product words, and its before/after screenshots |
 | **Low** | How does it behave? | per feature: behaviours and their proof, a capture of a case that is hard to picture, diagrams, new libraries |
 
-Each level is one typeset document that you sign clause by clause:
+Each level is a typeset document that you sign clause by clause. High and
+Mid are one document each. Low is one per feature, so a big PR does not
+become one long page:
 
 - **Signing.** The box beside a clause signs it. `↵` signs the marked clause
   and goes to the next unsigned one; pressed on a clause that is off screen it
@@ -217,7 +219,8 @@ Each level is one typeset document that you sign clause by clause:
   or request a change that names what is missing. It covers what the level
   says outside its clauses, so a rework of that text takes the signature
   back: at High the summary, the domain, who the change reaches and the
-  sources.
+  sources. At Low it has a page of its own, The level as a whole, with the
+  new libraries.
 - **The decision.** A level is approved when every clause is signed, and sent
   back as soon as one carries a request. After a rework, a clause whose
   wording or proof moved loses its signature and shows what it said before;
@@ -228,17 +231,23 @@ Each level is one typeset document that you sign clause by clause:
   page falls back to Iowan Old Style, Palatino Linotype or Georgia.
 
 With levels the sidebar has four entries and nothing else: High, Mid, Low
-and **Code**. Code is the lowest one, and it is one document too: a section
-per feature with what changed, the entities, the files with their diffs, how
-it was tested, and a line to sign at its end. You read it with the same keys.
-`↵` ticks the file you are on and goes to the next unread one, and on the
-line at a feature's end it signs that feature's code. `C` comments on the
-file, `X` requests a change on the feature, `U` undoes, `J` and `K` move, `N`
-finds the next unread file. Each feature says how many rules and behaviours
-its code is behind and links back to them, and a link to a feature from a
-level opens the document at that feature. Reading the code is optional: the
-review is decided on the levels, but a change requested on a feature's code
-still sends it back.
+and **Code**. Low and Code are read a feature at a time. On them the four
+entries shrink to a rail at the left edge, and the sidebar lists the
+features instead, each with its box and how much of it you have read. Each
+feature's page has an address of its own, `#@low/<feature id>` and
+`#@code/<feature id>`, so a link can open it.
+
+Code is the lowest level. A feature's page has what changed, the entities,
+the files with their diffs, how it was tested, and a line to sign at its
+end. You read it with the same keys. `↵` ticks the file you are on and goes
+to the next unread one, and on the line at the end it signs that feature's
+code. `C` comments on the file, `X` requests a change on the feature, `U`
+undoes, `J` and `K` move, `N` finds the next unread file. When a feature is
+done, at Low or in the code, `↵` or `N` goes on to the next one. Each feature
+says how many rules and behaviours its code is behind and links back to
+them, and a link to a feature from a level opens its code. Reading the code
+is optional: the review is decided on the levels, but a change requested on
+a feature's code still sends it back.
 
 ## The contract
 
