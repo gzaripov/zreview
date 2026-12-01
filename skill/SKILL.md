@@ -188,6 +188,8 @@ reviewer as theirs to judge, so never mark a guess as stated. List in
 **Nothing floats.** A feature or a rule that serves no goal, and a behaviour
 that checks no rule, carries `derived`: why it is here though nothing above
 asks for it. The reviewer keeps it, drops it, or adds what is missing above.
+The page shows no ids, so in `derived`, a `note` or a `flag` name a goal, rule
+or behaviour by what it says, never by its id.
 
 **Evidence is how the behaviour is known, not how it could be.** `test` with
 the `file` and the test's `name` as the diff spells it, and `"existing":

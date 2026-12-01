@@ -157,7 +157,7 @@ main { padding: 28px 40px 80px; min-width: 0; }
 .d4-was > :last-child { margin-bottom: 0; }
 .d4-was pre { font-size: 11.5px; padding: 8px; }
 .d4-prose > .moved, .d4-statement.moved { box-shadow: -12px 0 0 0 var(--bg), -15px 0 0 0 var(--warn); }
-.dref { font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+.dref { color: inherit; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
 .dref:hover { text-decoration-style: solid; }
 .d4-acts { display: block; margin-top: 6px; }
 .d4-acts button, .d4-link { margin-right: 16px; padding: 0; border: 0; background: none; font: 13.5px var(--ui); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }

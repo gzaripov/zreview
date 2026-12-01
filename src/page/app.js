@@ -981,7 +981,7 @@
   function commentList(f, what = 'feature', cs = entry(f.id).comments) {
     if (!cs.length) return `<p class="none">No comments on this ${what}.</p>`;
     return cs.map(c => `<div class="cm">
-      <div class="who"><span class="where">${c.kind === 'line' ? `${esc(c.file)}:${c.line} (${c.side})` : c.kind === 'file' ? esc(c.file) : esc(c.section)}</span>${delBtn(c)}</div>
+      <div class="who"><span class="where">${c.kind === 'line' ? `${esc(c.file)}:${c.line} (${c.side})` : c.kind === 'file' ? esc(c.file) : clauses.has(c.section) ? '' : esc(c.section)}</span>${delBtn(c)}</div>
       ${c.quote ? `<div class="quote">${esc(c.quote)}</div>` : ''}${esc(c.body)}</div>`).join('');
   }
 
@@ -1053,6 +1053,9 @@
     : c.kind === 'library' ? `${c.src.name}${c.src.version ? ` ${c.src.version}` : ''}: ${c.src.why}`
     : c.src.text;
   const clauseName = (c) => c.kind === 'whole' ? 'The level as a whole' : c.kind === 'scenario' ? `Scenario of ${c.src.id}` : c.kind === 'library' ? `Library ${c.src.name}` : c.id;
+  const wordsOf = (c) => String((c.kind === 'behaviour' ? c.src.title : c.src.text) || '').trim();
+  const quoteOf = (id) => { const c = clauses.get(id); return c && KIND[c.kind] ? inl(wordsOf(c).replace(/[.!?]$/, '')) : esc(id); };
+  const nameHtml = (c) => KIND[c.kind] ? inl(wordsOf(c).replace(/([^.!?])$/, '$1.')) : c.kind === 'scenario' ? `The scenario of ${esc(c.src.title)}` : esc(clauseName(c));
   const rowOf = (id) => { const c = clauses.get(id); return c && state[c.level]?.rows?.[id]; };
   const dec = (id) => rowOf(id)?.d;
   const tallyOf = (level) => {
@@ -1091,8 +1094,9 @@
     if (!ids.includes(cursor[level])) cursor[level] = ids.find(x => !dec(x)) || ids[0];
     return cursor[level];
   };
-  const dref = (id, text = id, quiet = false) => `<a class="dref" href="#${esc(items.get(id)?.level || '')}" target="_self" data-go="${esc(id)}"${quiet ? ' data-quiet' : ''}>${esc(text)}</a>`;
-  const drefs = (ids) => ids.map(id => dref(id)).join(', ');
+  const dref = (id, text, quiet = false) => `<a class="dref" href="#${esc(items.get(id)?.level || '')}" target="_self" data-go="${esc(id)}"${quiet ? ' data-quiet' : ''}>${text == null ? quoteOf(id) : esc(text)}</a>`;
+  const qref = (id) => `“${dref(id)}”`;
+  const drefs = (ids) => ids.map(qref).join(', ');
   const fref = (f) => dref(f.id, f.title);
   function originOf(c) {
     const s = c.src, from = s.from ? inl(String(s.from).replace(/\.$/, '')) : '';
@@ -1146,7 +1150,7 @@
         if (o && !o.call) quiet(o.html);
         if (c.kind === 'scenario' && s.serves?.length) quiet(`Serves ${drefs(s.serves)}.`);
         if (c.kind === 'goal' || c.kind === 'non-goal') {
-          const by = servedBy(c.id), who = [...by.features.map(f => fref(f)), ...by.rules.map(x => dref(x.id))];
+          const by = servedBy(c.id), who = [...by.features.map(f => fref(f)), ...by.rules.map(x => qref(x.id))];
           if (who.length) quiet(`${c.kind === 'goal' ? 'Served by' : 'Held by'} ${who.join(', ')}.`);
         }
         if (c.kind === 'rule') { const bs = checkedBy(c.id); if (bs.length) quiet(`Checked by ${drefs(bs.map(b => b.id))}.`); }
@@ -1162,24 +1166,23 @@
   const libHtml = (l) => `${{ upgraded: 'Upgrades', removed: 'Removes' }[l.change] || 'Adds'} <code>${esc(l.name)}</code>${l.version ? ` ${esc(l.version)}` : ''}. ${inl(l.why)}`;
   function clauseHtml(id, cur) {
     const c = clauses.get(id), s = c.src, r = rowOf(id), d = r?.d || '', open = id === cur, shut = c.kind === 'behaviour' && !open;
-    const name = clauseName(c);
-    const tag = KIND[c.kind] ? `<span class="d4-id">${esc(id)}</span>` : '';
+    const name = KIND[c.kind] || c.kind === 'scenario' ? `this ${c.kind}` : clauseName(c), Name = name[0].toUpperCase() + name.slice(1);
     const text = c.kind === 'behaviour'
       ? `<span class="d4-tx d4-bt">${inl(s.title)}${/[.!?]$/.test(s.title) ? '' : '.'}</span>${s.kind === 'edge' ? ' <span class="d4-case">Edge case.</span>' : s.kind === 'error' ? ' <span class="d4-case">Error case.</span>' : ''}${shut ? '' : stepsHtml(s)}`
       : `<span class="d4-tx">${c.kind === 'scenario' ? inl(s.scenario || s.title) : c.kind === 'library' ? libHtml(s) : c.kind === 'whole' ? WHOLE[c.level] : inl(s.text)}</span>`;
     const asked = d === 'change' ? `<p class="d4-asked"><b>Change requested.</b> ${esc(r.note)}</p>` : '';
-    const ask = c.kind === 'whole' ? 'What is missing, or here though nobody asked for it?' : c.kind === 'scenario' ? 'What should change in this scenario?' : `What should change in ${c.kind === 'library' ? s.name : id}?`;
+    const ask = c.kind === 'whole' ? 'What is missing, or here though nobody asked for it?' : c.kind === 'scenario' ? 'What should change in this scenario?' : `What should change in ${c.kind === 'library' ? s.name : name}?`;
     const tools = submitted ? ''
       : composing === id ? `<div class="d4-compose"><textarea id="d4-note" rows="2" placeholder="${esc(ask)}">${esc(draft)}</textarea>
           <div class="row"><button type="button" class="d4-btn bad" data-act="save-ask">Request the change <kbd>${MOD}↵</kbd></button><button type="button" class="d4-btn ghost" data-act="cancel-ask">Cancel <kbd>Esc</kbd></button></div></div>`
       : open ? `<span class="d4-acts"><button type="button" data-act="ask" data-id="${esc(id)}">${d === 'change' ? 'Edit the request' : 'Request a change'}</button>${d ? `<button type="button" data-act="undo" data-id="${esc(id)}">Undo</button>` : ''}</span>`
       : '';
     const act = shut && !d ? 'pick' : 'sign';
-    const says = act === 'pick' ? `Open ${name}` : d === 'ok' ? `${name} is signed. Undo` : d === 'change' ? `${name} has a change request. Edit it` : `Sign ${name}`;
+    const says = act === 'pick' ? `Open ${name}` : d === 'ok' ? `${Name} is signed. Undo` : d === 'change' ? `${Name} has a change request. Edit it` : `Sign ${name}`;
     const pic = c.kind === 'behaviour' && s.screenshots ? `<div class="d4-shots">${shots(s.screenshots, true)}</div>` : '';
     return `<div class="d4-cl ${d} ${open ? 'cur' : ''}" data-item="${esc(id)}" data-act="pick" data-id="${esc(id)}">
       <div class="d4-mg"><button type="button" class="d4-sign" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(says)}" title="${esc(says)}" aria-pressed="${d === 'ok'}" ${submitted ? 'disabled' : ''}>${d === 'ok' ? '✓' : d === 'change' ? '✕' : ''}</button></div>
-      <div class="d4-main"><div class="commentable" data-section="${esc(id)}">${tag}${text}</div>${pic ? '' : `${asked}${tools}`}</div>
+      <div class="d4-main"><div class="commentable" data-section="${esc(id)}">${text}</div>${pic ? '' : `${asked}${tools}`}</div>
       <div class="d4-note">${noteHtml(c, open)}</div>
       ${pic}${pic && (asked || tools) ? `<div class="d4-after">${asked}${tools}</div>` : ''}
     </div>`;
@@ -1208,9 +1211,9 @@
       const decided = rules.filter(r => r.source === 'decided'), inferred = rules.filter(r => r.source === 'inferred');
       if (!ABSENT && al.unserved?.length) call(`Nothing in this PR serves ${drefs(al.unserved)}. Drop the goal, or find what is missing.`);
       else if (!ABSENT) quiet('Every goal has something here that serves it.');
-      if (derived.length) call(`${derived.map(x => { const f = data.features.find(y => y.id === x); return f ? fref(f) : dref(x); }).join(', ')} ${derived.length === 1 ? 'serves' : 'serve'} no goal. Keep it, drop it, or add the goal it serves.`);
-      if (decided.length) quiet(`${plural(decided.length, 'rule is', 'rules are')} the author’s own call: ${drefs(decided.map(r => r.id))}.`);
-      if (inferred.length) quiet(`${plural(inferred.length, 'rule is', 'rules are')} read off the change, written down nowhere: ${drefs(inferred.map(r => r.id))}.`);
+      if (derived.length) call(`${derived.map(x => { const f = data.features.find(y => y.id === x); return f ? fref(f) : qref(x); }).join(', ')} ${derived.length === 1 ? 'serves' : 'serve'} no goal. Keep it, drop it, or add the goal it serves.`);
+      if (decided.length) quiet(`${plural(decided.length, 'rule is', 'rules are')} the author’s own call.`);
+      if (inferred.length) quiet(`${plural(inferred.length, 'rule is', 'rules are')} read off the change, written down nowhere.`);
     } else if (level === '@low') {
       const ev = !f ? al.evidence || {} : (f.behaviours || []).reduce((n, b) => (n[b.evidence?.by] = (n[b.evidence?.by] || 0) + 1, n), {});
       const n = ['test', 'stand', 'reading', 'none'].reduce((sum, k) => sum + (ev[k] || 0), 0), unchecked = (al.unchecked || []).filter(mine);
@@ -1233,7 +1236,7 @@
     const below = next || !data.features.length ? '' : `<a class="d4-btn ghost" href="#${CODE}" target="_self">Read the ${codeName.toLowerCase()}</a>`;
     return `<section class="d4-closing ${t.ch ? 'has' : 'clean'}" id="closing">
       <h3>${L.name} is read: ${t.ok} signed${t.ch ? `, ${plural(t.ch, 'change')} requested` : ''}.</h3>
-      ${asks.length ? `<ul>${asks.map(x => `<li><b>${esc(clauseName(clauses.get(x)))}</b>${esc(rowOf(x).note)}</li>`).join('')}</ul>` : ''}
+      ${asks.length ? `<ul>${asks.map(x => `<li><b>${nameHtml(clauses.get(x))}</b>${esc(rowOf(x).note)}</li>`).join('')}</ul>` : ''}
       ${onward}${below}
     </section>`;
   }
@@ -1247,7 +1250,7 @@
     const asks = ids.filter(x => dec(x) === 'change'), next = nextPart(part);
     return `<section class="d4-closing ${asks.length ? 'has' : 'clean'}" id="closing">
       <h3>${esc(partName(part))} is read: ${ids.length - asks.length} signed${asks.length ? `, ${plural(asks.length, 'change')} requested` : ''}.</h3>
-      ${asks.length ? `<ul>${asks.map(x => `<li><b>${esc(clauseName(clauses.get(x)))}</b>${esc(rowOf(x).note)}</li>`).join('')}</ul>` : ''}
+      ${asks.length ? `<ul>${asks.map(x => `<li><b>${nameHtml(clauses.get(x))}</b>${esc(rowOf(x).note)}</li>`).join('')}</ul>` : ''}
       ${next ? `<a class="d4-btn" href="#${level}/${esc(next)}" target="_self">Go on to ${esc(partName(next))}</a>` : ''}
     </section>`;
   }
