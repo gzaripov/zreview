@@ -22,7 +22,7 @@ the diff and the PR metadata.
 curl -fsSL https://raw.githubusercontent.com/gzaripov/zreview/main/install.sh | bash
 ```
 
-That clones to `~/code/zreview`, installs Mermaid with `bun install`, puts
+That clones to `~/code/zreview`, installs Mermaid and PR Lens with `bun install`, puts
 `zreview` and `zplan` on PATH with `bun link`, and installs the agent skill
 where both Claude Code and omp load it. From a checkout, `./install.sh` does
 the same.
@@ -192,8 +192,8 @@ read them top down:
 
 | Level | It answers | It holds |
 |---|---|---|
-| **High** | Why do we need it? | the problem and why it is the right one to solve, a map of the domain's entities, the goals and what is out of scope |
-| **Mid** | How do we solve it? | how the PR solves the problem, who it reaches, the system it changes, its API and its flows, then per feature: the scenario and its rules, in product words, its diagrams and its before/after screenshots |
+| **High** | Why do we need it? | the problem and why it is the right one to solve, the data model of the domain's entities, the goals and what is out of scope |
+| **Mid** | How do we solve it? | how the PR solves the problem, who it reaches, a walkthrough of the change, the system it changes, its API and its flows, then per feature: the scenario and its rules, in product words, its drill-down views and its before/after screenshots |
 | **Low** | How does it behave, and how is it built? | per feature: behaviours and their proof, a capture of a case that is hard to picture, and a tab away its code; new libraries |
 
 Each level is a typeset document that you sign clause by clause. High is one
@@ -214,15 +214,15 @@ long page:
   on opens its Given, When, Then lines and its proof, and only then can it be
   signed. Where the proof is a test, its file name is a link to that test's
   line in the diff. A behaviour that has a capture shows it under its line.
-- **The domain and the system.** High draws the domain's main entities and
-  how they relate. Mid opens on the parts of the system and what calls what,
-  then the API as a table (each endpoint, where it runs, who calls it, when,
-  and what goes in and out) and the flows: sequence diagrams of the main
-  paths across the parts, and the states an entity goes through. Each
-  feature's own diagrams follow its rules. The map and the parts are drawn
-  from `review.json` and mark in colour what the PR adds or changes. Each of
-  these pictures is signed like any clause. Under the map, each entity the
-  PR adds or changes says in a line what it is.
+- **The domain and the system**, drawn by [PR Lens](https://prlens.dev)
+  from the PR's lens document. High draws the data model: the domain's
+  tables, their keys and how they relate, with each table the PR adds or
+  changes said in a line under it. Mid opens on a walkthrough that tours the
+  change across the diagrams by itself, then the system as lanes of cards
+  marked new or changed, the API as a table (each endpoint, where it runs,
+  who calls it, when, and what goes in and out) and the flows as sequences.
+  Each feature's drill-down views follow its rules. Each of these pictures
+  is signed like any clause, and opens full screen on a click.
 - **Nothing missing.** Each level ends with a clause that says so. Sign it,
   or request a change that names what is missing. It covers what the level
   says outside its clauses, so a rework of that text takes the signature
@@ -304,7 +304,7 @@ Exit code is `0` unless you ask for it to mean something:
 |---|---|
 | default | `0` for any outcome |
 | `--require-approval` | `0` approved, `1` anything else |
-| always | `2` when zreview could not run: bad `review.json`, a diagram Mermaid cannot parse, a changed line no feature claims, missing screenshot, existing `--result-file` |
+| always | `2` when zreview could not run: bad `review.json`, a diagram Mermaid cannot parse, a lens document PR Lens refuses, a changed line no feature claims, missing screenshot, existing `--result-file` |
 
 The `2` fires before any server starts, so a bad invocation never opens a tab.
 
@@ -428,25 +428,17 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
     "problem": "A customer who paid twice by mistake has to call support to get the money back.",
     "why": "Support takes about forty such calls a week, and each refund is done by hand.",
     "summary": "How this PR solves the problem, in a sentence or two.",
-    "map": {
-      "caption": "A refund belongs to a paid order.",
-      "entities": [ { "name": "Order", "change": "none" }, { "name": "Refund", "change": "added", "summary": "Money sent back for a paid order." } ],
-      "relations": [ { "from": "Refund", "to": "Order", "label": "returns the money of" } ]
-    },
     "goals": [ { "id": "G1", "text": "A customer can undo a payment.", "source": "stated", "from": "ticket PAY-12" } ],
     "nonGoals": [ { "id": "N1", "text": "Partial refunds.", "source": "decided", "from": "decision 2" } ],
     "sources": [ { "label": "Ticket PAY-12", "url": "https://…", "read": true } ]
   },
+  "lens": "graph.json",
   "architecture": {
-    "caption": "The shop asks the payment service for a refund, and the service asks Stripe.",
-    "parts": [ { "name": "Shop", "kind": "page", "change": "changed" }, { "name": "Payments", "kind": "service", "change": "added" }, { "name": "Stripe", "kind": "external", "change": "none" } ],
-    "calls": [ { "from": "Shop", "to": "Payments", "label": "asks for a refund" }, { "from": "Payments", "to": "Stripe", "label": "refunds the charge" } ],
-    "endpoints": [ { "name": "POST /api/refunds", "on": "Payments", "change": "added", "by": ["Shop"], "when": "a customer asks for a refund", "takes": "an order id", "gives": "the refund", "feature": "refund" } ],
-    "diagrams": [ { "title": "A refund is paid out", "mermaid": "sequenceDiagram\n  Shop->>Payments: POST /api/refunds: order id\n  Payments->>Stripe: refund the charge\n  Payments-->>Shop: the refund" } ]
+    "endpoints": [ { "name": "POST /api/refunds", "on": "payments", "change": "added", "by": ["shop"], "when": "a customer asks for a refund", "takes": "an order id", "gives": "the refund", "feature": "refund" } ]
   },
   "libraries": [ { "name": "stripe", "version": "17.0.0", "change": "added", "why": "The refund call.", "where": "app/package.json" } ],
   "features": [
-    { "id": "refund", "serves": ["G1"],
+    { "id": "refund", "serves": ["G1"], "lens": ["refund-inside"],
       "rules": [ { "id": "R1", "text": "A paid order can be refunded once.", "source": "stated", "from": "ticket PAY-12" } ],
       "behaviours": [
         { "id": "B1", "title": "A second refund of the same order is refused", "kind": "error",
@@ -464,19 +456,22 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
   takes a label of at most 12 words and a note of at most 25.
 - A PR too small to have goals says `"purpose": { "absent": "why" }` and is
   read on Mid and Low only.
-- A review with goals needs `purpose.map` and `architecture`, and the build
-  refuses it without them. One with `purpose.absent` has no map, and its
-  architecture is optional. Each box has a `name` and a `change`
-  (`added`, `changed`, `removed` or `none`); a part also has a `kind`
-  (`actor`, `page`, `service`, `store` or `external`). An entity the PR adds
-  or changes needs a `summary` and the name a feature's `entities` give it.
-  Every arrow joins two boxes and has a label of at most five words, every
-  box has an arrow, and each picture takes at most 12 boxes.
+- `lens` is the path, relative to `review.json`, of a
+  [PR Lens](https://prlens.dev) graph document, written to the contract of
+  `@coldtea/pr-lens-schema` (its README and examples are in `node_modules`).
+  zreview checks it with that parser, exits `2` with every problem and its
+  path, and draws each view with `@coldtea/pr-lens-renderer`, light and dark.
+  A top `data-model` view is High's domain, a top `architecture` view Mid's
+  system, a top `data-flow` view one of Mid's flows, and the `walkthrough`
+  plays at the top of Mid. A view nested under a top one is drawn on the Mid
+  page of the feature that lists its id in `"lens"`, and a nested view no
+  feature lists is refused. A review with goals needs `lens` and a top view
+  of each lens, each with a `summary` of at most 50 words, which the
+  reviewer signs with its `title`. One with `purpose.absent` may leave it
+  out.
 - `architecture.endpoints` lists every route, RPC and API operation the PR
-  adds, changes or removes, `[]` when none: `on` and `by` name parts, `when`
-  takes at most 15 words, `takes` and `gives` at most 10.
-  `architecture.diagrams` holds at least one Mermaid diagram with a `title`:
-  the sequence of a main path across the parts, or an entity's states.
+  adds, changes or removes, `[]` when none: `on` and `by` name lens nodes by
+  id, `when` takes at most 15 words, `takes` and `gives` at most 10.
 - Every goal, non-goal and rule says where it comes from. `"source"` is
   `stated` (with `from` naming where), `decided` (the author's call, because
   nothing above settles it) or `inferred` (read off the change, written down
@@ -525,6 +520,7 @@ src/cli.ts        the contract: flags, stdout, exit codes
 src/serve.ts      localhost server; resolves on Submit or tab close
 src/build.ts      review.json → HTML; diff parsing; screenshot inlining
 src/diagrams.ts   parses each diagram with the Mermaid the page renders it with
+src/lens.ts       reads the PR Lens document, checks it, and draws its views
 src/groups.ts     which reading-order group a file goes in
 src/update.ts     the build an install runs, and whether it is behind
 src/page/         index.html, style.css, app.js — inlined into one file at build
@@ -535,4 +531,5 @@ skill/SKILL.md    the agent skill; install.sh links it into ~/.claude/skills
 and the rules for which feature a changed line belongs to. A file that lands
 in the wrong group is a new row in `src/groups.test.ts`.
 
-Bun, plus one dependency: Mermaid, to check the diagrams. MIT.
+Bun, plus Mermaid, to check the diagrams, and PR Lens, to check and draw the
+lens document. MIT.

@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { diagramError, mermaidVersion } from "./diagrams.ts";
 import { GROUP_KEYS, GROUPS, groupOf, isGroup } from "./groups.ts";
-import { alignment, diffProblems, findings, levelProblems, type Alignment, type Architecture, type Behaviour, type Library, type Purpose, type Rule } from "./levels.ts";
+import { drawLens, isLensDoc, loadLens, type Drawn, type GraphDoc } from "./lens.ts";
+import { alignment, diffProblems, findings, isLayered, levelProblems, type Alignment, type Architecture, type Behaviour, type Library, type Purpose, type Rule } from "./levels.ts";
 
 export type Shots = { before?: string; after?: string; caption?: string; before_src?: string; after_src?: string };
 export type DiffLine = { t: " " | "+" | "-"; old?: number; new?: number; text: string };
@@ -40,6 +41,7 @@ export type Feature = {
   id: string; title: string; scenario: string; description: string;
   entities?: Entity[];
   diagrams?: { title?: string; mermaid: string; from?: string }[];
+  lens?: string[];
   screenshots?: Shots | null;
   files?: (string | FileRef)[];
   tested?: string;
@@ -59,6 +61,7 @@ export type Review = {
   features: Feature[];
   groups?: typeof GROUPS;
   purpose?: Purpose;
+  lens?: string | GraphDoc | Drawn;
   architecture?: Architecture;
   libraries?: Library[]; librariesNote?: string;
   alignment?: Alignment;
@@ -338,6 +341,11 @@ export async function loadReview(path: string, forcePlan = false): Promise<Revie
   for (const key of required) {
     if (!(key in (review.pr ?? {}))) throw new ReviewError(`${path}: pr.${key} is required${review.plan ? " even in a plan" : ""}`);
   }
+  if (review.lens !== undefined) {
+    const loaded: { doc?: GraphDoc; problems: string[] } = isLayered(review) ? await loadLens(review.lens, dirname(resolve(path))) : { problems: [`lens: only a review with levels draws one — add "purpose"`] };
+    if (loaded.problems.length) throw new ReviewError(`${path}: ${loaded.problems.length} problem${loaded.problems.length === 1 ? "" : "s"} in the lens document:\n  ${loaded.problems.join("\n  ")}`);
+    review.lens = loaded.doc;
+  }
   const problems: string[] = [];
   const checkDiagram = async (where: string, d: { mermaid?: unknown } | undefined) => {
     if (typeof d?.mermaid !== "string" || !d.mermaid.trim()) { problems.push(`${where}: needs mermaid, the diagram source`); return; }
@@ -375,8 +383,6 @@ export async function loadReview(path: string, forcePlan = false): Promise<Revie
     }
     for (const [i, d] of (f.diagrams ?? []).entries()) await checkDiagram(`feature ${f.id} diagram ${d?.title || i + 1}`, d);
   }
-  const flows = review.architecture?.diagrams;
-  for (const [i, d] of (Array.isArray(flows) ? flows : []).entries()) await checkDiagram(`architecture diagram ${d?.title || i + 1}`, d);
   if (problems.length) throw new ReviewError(`${path}: ${problems.length} problem${problems.length === 1 ? "" : "s"} in the features:\n  ${problems.join("\n  ")}`);
   const levels = levelProblems(review);
   if (levels.length) throw new ReviewError(`${path}: ${levels.length} problem${levels.length === 1 ? "" : "s"} in the levels:\n  ${levels.join("\n  ")}`);
@@ -439,6 +445,7 @@ export async function buildHtml(reviewPath: string, opts: BuildOptions): Promise
     ref.text = await texts.get(ref.path);
     if (!ref.text) log.push(`${ref.path}: no whole file to render at ${review.pr.head}, so the page shows its source diff`);
   })));
+  if (isLensDoc(review.lens)) review.lens = drawLens(review.lens, new Set(review.features.flatMap((f) => f.lens ?? [])));
   review.groups = GROUPS;
   const payload = inlineJson(review);
   const page = join(import.meta.dir, "page");

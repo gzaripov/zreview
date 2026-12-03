@@ -121,11 +121,34 @@
       if (held?.isConnected) scrollBy(0, held.getBoundingClientRect().top - top);
     });
   }
-  const fitWide = () => main.querySelectorAll('.diagram svg[aria-roledescription="sequence"]').forEach(svg => {
-    const full = +(svg.dataset.full ||= parseFloat(svg.style.width) || 0), room = svg.parentElement.clientWidth - 40;
-    if (full && room > 0) svg.style.width = full <= room * 1.25 ? '100%' : `${full}px`;
-  });
-  function drawFigures() { main.querySelectorAll('.diagram.pending').forEach(box => draw(box.dataset.source)); fitWide(); }
+  const fitWide = () => {
+    main.querySelectorAll('.diagram svg[aria-roledescription="sequence"]').forEach(svg => {
+      const full = +(svg.dataset.full ||= parseFloat(svg.style.width) || 0), room = svg.parentElement.clientWidth - 40;
+      if (full && room > 0) svg.style.width = full <= room * 1.25 ? '100%' : `${full}px`;
+    });
+    main.querySelectorAll('.diagram.lens img').forEach(img => {
+      const full = +img.getAttribute('width'), room = img.parentElement.clientWidth;
+      if (room > 0) img.style.width = full <= room ? '' : `${Math.max(room, Math.round(full * 0.8))}px`;
+    });
+  };
+  const LENS = LAYERED && data.lens?.views ? data.lens : null;
+  const lensArt = new Map();
+  const lensReady = !LENS ? Promise.resolve() : (async () => {
+    const zipped = Uint8Array.from(atob(LENS.art), c => c.charCodeAt(0));
+    const svgs = JSON.parse(await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    for (const [k, svg] of Object.entries(svgs)) lensArt.set(k, URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
+  })();
+  const lensImg = (key, w, h) => { const src = lensArt.get(`${key}:${root.dataset.theme === 'dark' ? 'dark' : 'light'}`); return src ? `<img src="${src}" width="${w}" height="${h}" alt="">` : ''; };
+  const lensFig = (key, v, caption) => {
+    const img = lensImg(key, v.width, v.height);
+    return `<figure class="fig"><div class="diagram lens${img ? '' : ' pending'}" data-art="${esc(key)}" data-w="${v.width}" data-h="${v.height}" title="Click to see it full screen">${img}</div>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
+  };
+  function drawFigures() {
+    main.querySelectorAll('.diagram.pending:not(.lens)').forEach(box => draw(box.dataset.source));
+    if (lensArt.size) main.querySelectorAll('.diagram.lens.pending').forEach(box => { box.classList.remove('pending'); box.innerHTML = lensImg(box.dataset.art, box.dataset.w, box.dataset.h); });
+    fitWide();
+  }
+  lensReady.then(drawFigures);
   const drawAhead = () => (window.requestIdleCallback || setTimeout)(() => data.features.forEach(f => (f.diagrams || []).forEach(d => draw(d.mermaid))));
   const items = new Map();
   if (LAYERED) {
@@ -997,27 +1020,32 @@
     '@low': 'Nothing is missing: these behaviours are the cases a tester would try.',
   };
   const KIND = { goal: 'Goal', 'non-goal': 'Out of scope', rule: 'Rule', behaviour: 'Behaviour' };
+  const PICTURE = { map: 'data model', architecture: 'architecture', flow: 'flow' };
   const PROOF = { test: 'A test in this PR', stand: 'Seen on a stand', reading: 'Read in the code, no test', none: 'Not covered' };
   const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl ';
   const clauses = new Map(), sections = {}, order = {}, clausePart = new Map();
   if (LAYERED) {
     const put = (level, sec, kind, src, id = src.id) => { clauses.set(id, { id, level, kind, src }); sec.ids.push(id); };
     const high = [], mid = [], low = [];
+    const tops = (lens) => (LENS?.top || []).map(id => ({ id, ...LENS.views[id] })).filter(v => v.lens === lens);
+    const KINDS = { 'data-model': 'map', architecture: 'architecture', 'data-flow': 'flow' };
+    const pictures = (level, title, views, part) => {
+      if (!views.length) return;
+      const sec = { title, part, ids: [] };
+      for (const v of views) put(level, sec, KINDS[v.lens], v, `${level}:view:${v.id}`);
+      (level === '@high' ? high : mid).push(sec);
+    };
     if (!ABSENT) {
       const goals = { title: 'Goals', ids: [] }, out = { title: 'Out of scope', ids: [], none: 'None stated.' };
       if (data.purpose.problem) { const why = { title: 'The problem', ids: [] }; put('@high', why, 'problem', data.purpose, '@high:problem'); high.push(why); }
-      if (data.purpose.map) { const dom = { title: 'The domain', ids: [] }; put('@high', dom, 'map', data.purpose.map, '@high:map'); high.push(dom); }
+      pictures('@high', 'The domain', tops('data-model'));
       for (const g of data.purpose.goals || []) put('@high', goals, 'goal', g);
       for (const g of data.purpose.nonGoals || []) put('@high', out, 'non-goal', g);
       high.push(goals, out);
     }
-    if (data.architecture) {
-      const sys = { title: 'The system', part: '^', ids: [] }; put('@mid', sys, 'architecture', data.architecture, '@mid:system'); mid.push(sys);
-      if ((data.architecture.endpoints || []).length) { const api = { title: 'The API', part: '^', ids: [] }; put('@mid', api, 'api', data.architecture, '@mid:api'); mid.push(api); }
-      const flows = { title: 'The flows', part: '^', ids: [] };
-      (data.architecture.diagrams || []).forEach((d, i) => put('@mid', flows, 'flow', d, `@mid:flow${i + 1}`));
-      if (flows.ids.length) mid.push(flows);
-    }
+    pictures('@mid', 'The system', [...tops('architecture'), ...(ABSENT ? tops('data-model') : [])], '^');
+    if ((data.architecture?.endpoints || []).length) { const api = { title: 'The API', part: '^', ids: [] }; put('@mid', api, 'api', data.architecture, '@mid:api'); mid.push(api); }
+    pictures('@mid', 'The flows', tops('data-flow'), '^');
     data.features.forEach((f, i) => {
       const m = { n: i + 1, title: f.title, feature: f, ids: [] };
       put('@mid', m, 'scenario', f);
@@ -1039,12 +1067,12 @@
     }
     for (const sec of [...mid, ...low]) for (const id of sec.ids) clausePart.set(id, sec.feature ? sec.feature.id : sec.part || '*');
   }
-  const PARTS = LAYERED ? { '@mid': [...(data.architecture ? ['^'] : []), ...data.features.map(f => f.id), '*'], '@low': [...data.features.map(f => f.id), '*'] } : {};
+  const PARTS = LAYERED ? { '@mid': [...(sections['@mid'].some(s => s.part === '^') ? ['^'] : []), ...data.features.map(f => f.id), '*'], '@low': [...data.features.map(f => f.id), '*'] } : {};
   const pageIds = (level, part) => part == null ? order[level] || [] : (order[level] || []).filter(id => clausePart.get(id) === part);
   const partName = (part) => { const f = featureOf(part); return f ? `${data.features.indexOf(f) + 1}. ${f.title}` : part === '^' ? 'The system' : 'The level as a whole'; };
   const unserved = new Set(data.alignment?.unserved || []), unchecked = new Set(data.alignment?.unchecked || []);
   const around = (level) => level === '@high' ? [data.purpose.sources]
-    : level === '@mid' ? [data.purpose.summary, data.pr.exposure, data.features.map(f => [f.title, (f.entities || []).map(e => [e.label, e.change, e.summary]), f.diagrams, f.screenshots?.caption])]
+    : level === '@mid' ? [data.purpose.summary, data.pr.exposure, LENS?.walk?.hash, data.features.map(f => [f.title, (f.entities || []).map(e => [e.label, e.change, e.summary]), f.diagrams, (f.lens || []).map(id => LENS?.views[id]?.hash), f.screenshots?.caption])]
     : [data.features.map(f => f.title), data.librariesNote];
   const clauseHash = (c) => hashStr(JSON.stringify(
     c.kind === 'whole' ? [order[c.level], around(c.level)] : c.kind === 'scenario' ? [c.src.scenario, c.src.serves, c.src.derived] : c.kind === 'problem' ? [c.src.problem, c.src.why] : c.kind === 'api' ? c.src.endpoints : c.src,
@@ -1055,17 +1083,16 @@
     : c.kind === 'scenario' ? c.src.scenario || ''
     : c.kind === 'behaviour' ? `${c.src.title}. ${stepWords(c.src)}`.trim()
     : c.kind === 'library' ? `${c.src.name}${c.src.version ? ` ${c.src.version}` : ''}: ${c.src.why}`
-    : c.kind === 'map' || c.kind === 'architecture' ? c.src.caption || ''
+    : PICTURE[c.kind] ? [c.src.title, c.src.summary].filter(Boolean).join('. ')
     : c.kind === 'problem' ? [c.src.problem, c.src.why].filter(Boolean).join(' ')
     : c.kind === 'api' ? apiSays(c.src.endpoints || [])
-    : c.kind === 'flow' ? c.src.title || ''
     : c.src.text;
   const apiSays = (eps) => {
     const n = (k) => eps.filter(e => e.change === k).length;
     const said = [['adds', n('added')], ['changes', n('changed')], ['removes', n('removed')]].filter(([, k]) => k).map(([verb, k], i) => `${verb} ${i ? k : plural(k, 'endpoint')}`);
     return `This PR ${said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : said[0] || 'changes no endpoint'}.`;
   };
-  const clauseName = (c) => c.kind === 'whole' ? 'The level as a whole' : c.kind === 'problem' ? 'The problem' : c.kind === 'map' ? 'The domain map' : c.kind === 'architecture' ? 'The architecture' : c.kind === 'api' ? 'The API' : c.kind === 'flow' ? c.src.title || 'A flow' : c.kind === 'scenario' ? `Scenario of ${c.src.id}` : c.kind === 'library' ? `Library ${c.src.name}` : c.id;
+  const clauseName = (c) => c.kind === 'whole' ? 'The level as a whole' : c.kind === 'problem' ? 'The problem' : PICTURE[c.kind] ? c.src.title : c.kind === 'api' ? 'The API' : c.kind === 'scenario' ? `Scenario of ${c.src.id}` : c.kind === 'library' ? `Library ${c.src.name}` : c.id;
   const wordsOf = (c) => String((c.kind === 'behaviour' ? c.src.title : c.src.text) || '').trim();
   const quoteOf = (id) => { const c = clauses.get(id); return c && KIND[c.kind] ? inl(wordsOf(c).replace(/[.!?]$/, '')) : esc(id); };
   const nameHtml = (c) => KIND[c.kind] ? inl(wordsOf(c).replace(/([^.!?])$/, '$1.')) : c.kind === 'scenario' ? `The scenario of ${esc(c.src.title)}` : esc(clauseName(c));
@@ -1177,36 +1204,23 @@
     return rows.length ? `<div class="d4-steps">${rows.join('')}</div>` : '';
   };
   const libHtml = (l) => `${{ upgraded: 'Upgrades', removed: 'Removes' }[l.change] || 'Adds'} <code>${esc(l.name)}</code>${l.version ? ` ${esc(l.version)}` : ''}. ${inl(l.why)}`;
-  const mq = (t) => `"${String(t ?? '').replace(/"/g, '#quot;')}"`;
-  const LOOKS = ['added', 'changed', 'removed'];
-  const SHAPES = { actor: ['([', '])'], page: ['[/', '/]'], service: ['(', ')'], store: ['[(', ')]'], external: ['[', ']'] };
-  const classed = (list, pre, test, cls) => { const ids = list.flatMap((x, i) => test(x) ? [`${pre}${i}`] : []); return ids.length ? [`  class ${ids.join(',')} ${cls}`] : []; };
-  function graphSource(nodes, links, pre, shape) {
-    const at = new Map(nodes.map((x, i) => [x.name, `${pre}${i}`]));
-    return ['flowchart TB', ...[...LOOKS, 'ext'].map(k => `  classDef ${k} stroke-width:2px`),
-      ...nodes.map((x, i) => { const [a, b] = shape(x); return `  ${pre}${i}${a}${mq(x.name)}${b}`; }),
-      ...links.filter(l => at.has(l.from) && at.has(l.to)).map(l => `  ${at.get(l.from)} -->|${mq(l.label)}| ${at.get(l.to)}`),
-      ...LOOKS.flatMap(k => classed(nodes, pre, x => x.change === k, k)), ...classed(nodes, pre, x => x.kind === 'external', 'ext')].join('\n');
-  }
+  const DELTA = { added: 'added', modified: 'changed', removed: 'removed' };
   function pictureOf(c) {
-    const s = c.src, map = c.kind === 'map', nodes = (map ? s.entities : s.parts) || [];
-    const source = map ? graphSource(nodes, s.relations || [], 'e', () => ['[', ']']) : graphSource(nodes, s.calls || [], 'p', (x) => SHAPES[x.kind] || SHAPES.service);
-    const has = new Set(nodes.map(x => LOOKS.includes(x.change) ? x.change : 'none'));
-    const key = `<p class="d4-key">${LOOKS.filter(k => has.has(k)).map(k => `<span class="${k}">${k}</span>`).join('')}${has.has('none') ? '<span class="ctx">already there</span>' : ''}</p>`;
-    const ents = map ? nodes.filter(x => LOOKS.includes(x.change) && x.summary) : [];
-    return `${figure({ mermaid: source })}${key}${ents.length ? `<ul class="d4-ents">${ents.map(x => `<li><b>${esc(x.name)}</b><i>${esc(x.change)}</i>${inl(x.summary)}</li>`).join('')}</ul>` : ''}`;
+    const v = c.src, ents = v.tables || [];
+    return `${lensFig(`v:${v.id}`, v)}${ents.length ? `<ul class="d4-ents">${ents.map(t => `<li><b>${esc(t.label)}</b><i>${esc(DELTA[t.delta] || t.delta)}</i>${inl(t.summary)}</li>`).join('')}</ul>` : ''}`;
   }
   function apiTable(eps) {
-    const row = (e) => `<tr class="${esc(e.change)}"><td><code>${esc(e.name)}</code><span>on ${esc(e.on)}${e.change === 'added' ? '' : `, ${esc(e.change)}`}</span></td><td>${esc((e.by || []).join(', ')) || '–'}</td><td>${inl(e.when || '')}</td><td>${inl(e.takes || '–')}<i>→</i>${inl(e.gives || '–')}</td></tr>`;
+    const node = (id) => LENS?.nodes[id] || id;
+    const row = (e) => `<tr class="${esc(e.change)}"><td><code>${esc(e.name)}</code><span>on ${esc(node(e.on))}${e.change === 'added' ? '' : `, ${esc(e.change)}`}</span></td><td>${esc((e.by || []).map(node).join(', ')) || '–'}</td><td>${inl(e.when || '')}</td><td>${inl(e.takes || '–')}<i>→</i>${inl(e.gives || '–')}</td></tr>`;
     return `<table class="d4-api"><thead><tr><th>Endpoint</th><th>Called by</th><th>When</th><th>In → out</th></tr></thead><tbody>${eps.map(row).join('')}</tbody></table>`;
   }
   function clauseHtml(id, cur) {
     const c = clauses.get(id), s = c.src, r = rowOf(id), d = r?.d || '', open = id === cur, shut = c.kind === 'behaviour' && !open;
-    const noun = KIND[c.kind] ? c.kind : { scenario: 'scenario', problem: 'problem', map: 'map', architecture: 'architecture', api: 'API', flow: 'flow' }[c.kind];
+    const noun = KIND[c.kind] ? c.kind : { scenario: 'scenario', problem: 'problem', api: 'API', ...PICTURE }[c.kind];
     const name = noun ? `this ${noun}` : clauseName(c), Name = name[0].toUpperCase() + name.slice(1);
     const text = c.kind === 'behaviour'
       ? `<span class="d4-tx d4-bt">${inl(s.title)}${/[.!?]$/.test(s.title) ? '' : '.'}</span>${s.kind === 'edge' ? ' <span class="d4-case">Edge case.</span>' : s.kind === 'error' ? ' <span class="d4-case">Error case.</span>' : ''}${shut ? '' : stepsHtml(s)}`
-      : `<span class="d4-tx">${c.kind === 'scenario' ? inl(s.scenario || s.title) : c.kind === 'library' ? libHtml(s) : c.kind === 'whole' ? WHOLE[c.level] : c.kind === 'map' || c.kind === 'architecture' ? inl(s.caption || '') : c.kind === 'problem' ? inl(s.problem) : c.kind === 'api' || c.kind === 'flow' ? esc(clauseText(c)) : inl(s.text)}</span>${c.kind === 'problem' && s.why ? `<p class="d4-why">${inl(s.why)}</p>` : ''}`;
+      : `<span class="d4-tx">${c.kind === 'scenario' ? inl(s.scenario || s.title) : c.kind === 'library' ? libHtml(s) : c.kind === 'whole' ? WHOLE[c.level] : PICTURE[c.kind] ? `<b class="d4-vt">${inl(s.title)}${/[.!?]$/.test(s.title) ? '' : '.'}</b> ${inl(s.summary || '')}` : c.kind === 'problem' ? inl(s.problem) : c.kind === 'api' ? esc(clauseText(c)) : inl(s.text)}</span>${c.kind === 'problem' && s.why ? `<p class="d4-why">${inl(s.why)}</p>` : ''}`;
     const asked = d === 'change' ? `<p class="d4-asked"><b>Change requested.</b> ${esc(r.note)}</p>` : '';
     const ask = c.kind === 'whole' ? 'What is missing, or here though nobody asked for it?' : c.kind === 'scenario' ? 'What should change in this scenario?' : `What should change in ${c.kind === 'library' ? s.name : name}?`;
     const tools = submitted ? ''
@@ -1216,9 +1230,8 @@
       : '';
     const act = shut && !d ? 'pick' : 'sign';
     const says = act === 'pick' ? `Open ${name}` : d === 'ok' ? `${Name} is signed. Undo` : d === 'change' ? `${Name} has a change request. Edit it` : `Sign ${name}`;
-    const pic = c.kind === 'behaviour' && s.screenshots ? `<div class="d4-shots">${shots(s.screenshots, true)}</div>` : c.kind === 'map' || c.kind === 'architecture' ? `<div class="d4-shots">${pictureOf(c)}</div>`
-      : c.kind === 'api' ? `<div class="d4-shots">${apiTable(s.endpoints || [])}</div>`
-      : c.kind === 'flow' ? `<div class="d4-shots">${figure({ mermaid: s.mermaid })}</div>` : '';
+    const pic = c.kind === 'behaviour' && s.screenshots ? `<div class="d4-shots">${shots(s.screenshots, true)}</div>` : PICTURE[c.kind] ? `<div class="d4-shots">${pictureOf(c)}</div>`
+      : c.kind === 'api' ? `<div class="d4-shots">${apiTable(s.endpoints || [])}</div>` : '';
     return `<div class="d4-cl ${d} ${open ? 'cur' : ''}" data-item="${esc(id)}" data-act="pick" data-id="${esc(id)}">
       <div class="d4-mg"><button type="button" class="d4-sign" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(says)}" title="${esc(says)}" aria-pressed="${d === 'ok'}" ${submitted ? 'disabled' : ''}>${d === 'ok' ? '✓' : d === 'change' ? '✕' : ''}</button></div>
       <div class="d4-main"><div class="commentable" data-section="${esc(id)}">${text}</div>${pic ? '' : `${asked}${tools}`}</div>
@@ -1228,11 +1241,12 @@
   }
   function sectionHtml(level, sec, cur, bare) {
     const f = sec.feature, more = [];
-    if (f && level === '@mid' && !data.purpose.map) {
+    if (f && level === '@mid' && !LENS) {
       const ents = (f.entities || []).filter(e => e.label);
       if (ents.length) more.push(`<p class="d4-lead">It adds or changes:</p><ul class="d4-ents">${ents.map(e => `<li><b>${esc(e.label)}</b><i>${esc(e.change || '')}</i>${inl(e.summary || '')}</li>`).join('')}</ul>`);
     }
-    const wide = f && level === '@mid' ? `${(f.diagrams || []).map(figure).join('')}${f.screenshots ? shots(f.screenshots) : ''}` : '';
+    const views = f && level === '@mid' ? (f.lens || []).filter(id => LENS?.views[id]).map(id => lensFig(`v:${id}`, LENS.views[id], LENS.views[id].title)).join('') : '';
+    const wide = f && level === '@mid' ? `${views}${(f.diagrams || []).map(figure).join('')}${f.screenshots ? shots(f.screenshots) : ''}` : '';
     return `<section class="d4-s${bare ? ' bare' : ''}">${bare ? '' : `<h2>${sec.n ? `${sec.n}. ` : ''}${esc(sec.title)}</h2>`}
       ${sec.ids.map(id => clauseHtml(id, cur)).join('') || `<p class="d4-none">${inl(sec.none || '')}</p>`}
       ${more.length ? `<div class="d4-extra">${more.join('')}</div>` : ''}
@@ -1305,7 +1319,7 @@
       : `<a href="${esc(data.pr.url)}">${esc(data.pr.repo)}#${data.pr.number}</a>${data.pr.head ? ` at <code>${esc(data.pr.head)}</code>` : ''}${data.pr.base ? `, into <code>${esc(data.pr.base)}</code>` : ''}.`;
     const srcs = p.sources || [], unread = srcs.filter(s => !s.read).length;
     const lede = level === '@high' ? `<div class="d4-lede"><p class="d4-src">${where}</p>${srcs.length ? `<details class="d4-srcs"><summary>${plural(srcs.length - unread, 'source')} read${unread ? `, <b>${unread} not read</b>` : ''}</summary>${srcs.map(source).join('')}</details>` : ''}</div>`
-      : level === '@mid' && part === (PARTS['@mid'][0] === '^' ? '^' : '*') && (p.summary || reach) ? `<div class="d4-lede">${p.summary ? `<p class="commentable" data-section="summary">${inl(p.summary)}</p>` : ''}${reach}</div>` : '';
+      : level === '@mid' && part === (PARTS['@mid'][0] === '^' ? '^' : '*') && (p.summary || reach || LENS?.walk) ? `<div class="d4-lede">${p.summary ? `<p class="commentable" data-section="summary">${inl(p.summary)}</p>` : ''}${reach}</div>${LENS?.walk ? `<div class="d4-walk">${lensFig('w', LENS.walk, `The change in ${LENS.walk.steps} steps. It plays by itself.`)}</div>` : ''}` : '';
     const code = level === '@low' && !!f && view === 'code', fv = level === '@low' && f ? viewedCount(f) : null;
     const tab = (to, name, cnt, on) => `<a href="#@low/${esc(f.id)}${to}" target="_self"${on ? ' class="on"' : ''}>${name}<span>${cnt}</span></a>`;
     const views = fv ? `<nav class="d4-views">${tab('', 'Behaviours', `${ids.length - left} of ${ids.length} signed`, !code)}${tab('/code', PLAN ? 'Plan' : 'Code', fv.total ? `${fv.seen} of ${fv.total} viewed` : plural((f.files || []).length, 'file'), code)}</nav>` : '';
@@ -1695,7 +1709,7 @@
   // ---- full-screen diagram
   const zoom = document.getElementById('zoom');
   function openZoom(box) {
-    const shot = box.matches('img'), art = shot ? box : box.querySelector('svg');
+    const shot = box.matches('img'), art = shot ? box : box.querySelector('svg, img');
     if (!art) return;
     zoom.querySelector('.body').replaceChildren(art.cloneNode(true));
     const said = shot ? box.parentElement.querySelector('.label') || box.closest('.shots').nextElementSibling : box.parentElement.querySelector('figcaption');

@@ -11,7 +11,7 @@
     "test": "bun test"
   },
   "engines": { "bun": ">=1.2" },
-  "dependencies": { "mermaid": "11.4.1" },
+  "dependencies": { "@coldtea/pr-lens-renderer": "0.6.3", "@coldtea/pr-lens-schema": "0.10.0", "mermaid": "11.4.1" },
   "overrides": { "@mermaid-js/parser": "0.3.0" },
   "license": "MIT",
   "author": "Gleb Zaripov <https://zaripov.dev>",

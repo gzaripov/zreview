@@ -85,7 +85,9 @@ each edge is worth looking at. A grep lists every struct in a diff; it cannot
 tell a domain entity from `CodingKeys`. That judgment is yours.
 
 **`diagrams`** — Mermaid, when the feature changes control flow, state,
-persistence, or a component boundary. Names from the code; no fictional
+persistence, or a component boundary. With levels, draw a feature's pictures
+as drill-down views of the lens document (section 3) and keep Mermaid for
+what PR Lens does not draw, such as an entity's states. Names from the code; no fictional
 services. Leave empty when nothing moved — the page says so. zreview parses
 every diagram with the Mermaid version the page renders it with. A diagram
 that fails is exit `2` naming the feature, the diagram and the parse error,
@@ -166,16 +168,17 @@ reviewer, who signs them clause by clause, in this order:
   projects"). `purpose.problem` sets the problem up: what is wrong or
   missing today, and for whom. `purpose.why` says why it is the right
   problem to solve: who asked, what it costs, what it unblocks. Neither
-  names the solution. Then `purpose.map` draws the domain, and `goals` and
-  `nonGoals` bound it. A PR too small to have goals, a bug fix, says
+  names the solution. Then the lens document's data-model view draws the
+  domain, and `goals` and `nonGoals` bound it. A PR too small to have goals, a bug fix, says
   `"purpose": { "absent": "why" }`, has none of these and is read on two
   levels.
 - **Mid, how we solve it**, from the user's side and the system's, as a
   product manager would say it. It opens on `purpose.summary`, how this PR
   solves the problem in a sentence or two, `pr.exposure`, who the change
-  reaches, and `architecture`: the system it changes, its API and its flows.
-  Then each feature has a page: its `scenario` and its `rules`, how the
-  product behaves, in product words, with no mechanism, and its `diagrams`.
+  reaches, the walkthrough of the change, the system it changes, its API and
+  its flows. Then each feature has a page: its `scenario` and its `rules`,
+  how the product behaves, in product words, with no mechanism, and its
+  drill-down views.
   `serves` lists the goals a feature or a rule serves.
 - **Low, how it behaves and is built**, as a tester would check it. Each
   feature gains `behaviours`, each with the rules it `checks` and its
@@ -185,45 +188,56 @@ reviewer, who signs them clause by clause, in this order:
   notes. The reviewer opens it when a clause sends them there, so the
   behaviours have to stand without it.
 
-**Draw the domain and the system.** Both are pictures the page draws from
-data, marks what this PR adds or changes in, and asks the reviewer to sign.
-A review with goals needs both, and the build refuses it without them. When
-the PR adds or changes no entity, draw the existing ones its goals are
-about, all `none`. A PR read on two levels has no map, and its architecture
-is optional.
+**Draw the domain and the system with PR Lens.** A review with goals carries
+`"lens"`: the path, relative to `review.json`, of a PR Lens graph document.
+PR Lens draws the change into the system around it: lanes of cards marked
+new or changed, the calls between them, flows as sequences, and tables with
+their keys. Write the document to its contract, 0.3: read
+`node_modules/@coldtea/pr-lens-schema/README.md` in the zreview checkout
+(`~/code/zreview` by default), and copy the shape of its
+`examples/postmark-refactor.graph.json` and, for a data model,
+`examples/billing-org.graph.json`. zreview checks the document with the same
+parser and exits `2` with every problem and its path, then draws each view
+in the page, light and dark. Names come from the code, with no fictional
+services, and every edge and message is a call the code makes.
 
-- `purpose.map`: `caption`, one or two sentences on what to see; `entities`,
-  at most 12, each a `name`, a `change` (`added`, `changed`, `removed` or
-  `none`) and, unless `none`, a one-line `summary`; `relations`, each a
-  `from`, a `to` and a `label` that reads from one to the other ("belongs
-  to", "pinned to"). Draw the main entities as a product manager names
-  them, and fold a table that only stores rows of another into it. An entity
-  this PR adds or changes takes the `name` a feature's `entities` give it.
-  One that is `none` is there only because a changed one points at it.
-- `architecture`: `caption`; `parts`, at most 12, each a `name`, a `kind`
-  (`actor`, `page`, `service`, `store` or `external`) and a `change`; and
-  `calls`, each a `from`, a `to` and a `label` on what goes over it.
-- `architecture.endpoints`: every HTTP route, RPC and API operation this PR
-  adds, changes or removes, `[]` when none. Each has a `name` as the code
-  spells it (`POST /api/v1/records`, `StartUpload`), `on`, the part that
-  serves it, `by`, the parts that call it (`[]` for a health check nothing
-  in the system calls), a `change` (`added`, `changed`
-  or `removed`), `when`, the situation it is called in (at most 15 words),
-  `takes` and `gives`, what goes in and what comes back (at most 10 words
-  each, in the map's entity names where they fit), and `feature`, the id of
-  the feature that adds it. The page shows them as one table.
-- `architecture.diagrams`: at least one. A `sequenceDiagram` for each main
-  path across the parts, with the participants named as `parts`: each
-  message names the endpoint and the entity it carries, each reply what
-  comes back, and a `Note over` marks where an entity's state changes.
-  Keep a flow to at most six participants and a message to at most eight
-  words, and split a longer path in two: the page draws it at full size. A
-  `stateDiagram-v2` for each entity whose status changes, each transition
-  labelled with what causes it. Each has a `title` that says what it shows.
+Where each view goes:
 
-Every relation and call is one the code makes: a foreign key, an id held,
-a request sent. Names come from the code, with no fictional services. A
-label takes at most five words, and every box has an arrow.
+- A **top `data-model` view** is High's domain: the main entities as tables
+  in the store or module that holds them, the fields that matter as
+  columns, and the relations by the field that holds the key. Keep the
+  unchanged ones a changed one points at. An added or changed table gets a
+  `summary`, and the page lists it under the picture.
+- A **top `architecture` view** is Mid's system: what this PR touches and
+  the parts around it.
+- A **top `data-flow` view** is one of Mid's flows: a main path across the
+  system, each message naming the endpoint and the entity it carries, each
+  return what comes back.
+- A **view nested under a top one** is a drill-down. List its id in
+  `"lens": ["…"]` on the feature it explains, and the feature's Mid page
+  draws it. A drill-down no feature lists is exit `2`.
+- The **`walkthrough`** plays at the top of Mid: a tour of the change across
+  the views, two to twelve steps, each a heading, one line and the part of a
+  diagram it points at. Write one.
+
+A review with goals needs a top view of each lens. Each top view needs a
+`summary` of at most 50 words: the reviewer signs it with its `title`. A PR
+read on two levels may leave `lens` out. Keep the pictures readable: a view
+sets its lanes side by side, about 426 px each, and the page shows a picture
+at full size up to its column, about 1100 px, then shrinks it to 80% and
+scrolls. Draw a view in at most three lanes, putting more cards in a lane
+rather than more lanes, and keep a flow to six participants.
+
+`architecture.endpoints` lists every HTTP route, RPC and API operation this
+PR adds, changes or removes, `[]` when none. Each has a `name` as the code
+spells it (`POST /api/v1/records`, `StartUpload`), `on`, the id of the lens
+node that serves it, `by`, the ids of the nodes that call it (`[]` for a
+health check nothing in the system calls), a `change` (`added`, `changed` or
+`removed`), `when`, the situation it is called in (at most 15 words), `takes`
+and `gives`, what goes in and what comes back (at most 10 words each, in the
+entity names of the data model where they fit), and `feature`, the id of the
+feature that adds it. The page shows them as one table, nodes by their
+labels.
 
 **Say where each statement comes from.** `"source": "stated"` with `from`
 naming the ticket, the PR description or the doc. `"decided"` for a call the
@@ -337,8 +351,8 @@ otherwise. Exit `2` means zreview could not run — it names the bad field or
 missing file, and fires before any tab opens.
 
 Open the page yourself once before handing it over and walk every feature:
-diagrams rendered, screenshots load, file links resolve, entities read as
-prose rather than declarations.
+the lens views and diagrams drawn and readable, screenshots load, file links
+resolve, entities read as prose rather than declarations.
 
 ## 6. Act on the decision
 

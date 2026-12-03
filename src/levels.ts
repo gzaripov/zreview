@@ -1,4 +1,5 @@
 import type { Feature, FileDiff, Review, Shots } from "./build.ts";
+import { isLensDoc, placedViews } from "./lens.ts";
 
 export type Provenance = "stated" | "decided" | "inferred";
 export type Statement = { id: string; text: string; source: Provenance; from?: string; flag?: string };
@@ -10,21 +11,12 @@ export type Behaviour = {
   checks?: string[]; derived?: string; flag?: string; evidence: Evidence;
   screenshots?: Shots;
 };
-export type Change = "added" | "changed" | "removed" | "none";
-export type Link = { from: string; to: string; label: string };
-export type DomainMap = { caption: string; entities: { name: string; change: Change; summary?: string }[]; relations: Link[] };
 export type Endpoint = { name: string; on: string; change: "added" | "changed" | "removed"; by: string[]; when: string; takes?: string; gives?: string; feature?: string };
-export type Architecture = {
-  caption: string;
-  parts: { name: string; kind: "actor" | "page" | "service" | "store" | "external"; change: Change }[];
-  calls: Link[];
-  endpoints?: Endpoint[];
-  diagrams?: { title: string; mermaid: string }[];
-};
+export type Architecture = { endpoints?: Endpoint[] };
 export type Purpose = {
   absent?: string;
   subject?: string; problem?: string; why?: string;
-  summary?: string; domain?: string; map?: DomainMap;
+  summary?: string; domain?: string;
   goals?: Statement[]; nonGoals?: Statement[];
   sources?: { label: string; url?: string; read: boolean; note?: string }[];
 };
@@ -43,7 +35,7 @@ export const LIMITS = {
   scenario: 60, rule: 35, rules: 7,
   title: 14, step: 25, steps: 7, behaviours: 10,
   flag: 35, why: 35,
-  caption: 50, boxes: 12, arrows: 16, label: 5,
+  caption: 50,
   subject: 8, problem: 50, exposure: 60, sourceLabel: 12, sourceNote: 25,
   when: 15, io: 10,
 };
@@ -51,8 +43,6 @@ export const LIMITS = {
 const PROVENANCE: readonly string[] = ["stated", "decided", "inferred"];
 const KINDS: readonly string[] = ["main", "edge", "error"];
 const EVIDENCE: readonly string[] = ["test", "stand", "reading", "none"];
-const CHANGES: readonly string[] = ["added", "changed", "removed", "none"];
-const PART_KINDS: readonly string[] = ["actor", "page", "service", "store", "external"];
 const ID = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 const MANIFEST = /^(package\.json|go\.mod|cargo\.toml|pyproject\.toml|requirements.*\.txt|pipfile|gemfile|pom\.xml|build\.gradle(\.kts)?|composer\.json|package\.swift|pubspec\.ya?ml|mix\.exs|.*\.csproj)$/i;
 
@@ -91,36 +81,6 @@ export function levelProblems(review: Review): string[] {
     else if (s.source === "stated" && !filled(s.from)) problems.push(`${where}: a stated ${what.replace(/^an? /, "")} names where it is stated, in "from"`);
     if (s.flag !== undefined) budget(`${where} flag`, "a flag", s.flag, LIMITS.flag);
   };
-  const picture = (where: string, what: string, pic: { caption?: unknown } | undefined, boxKey: string, arrowKey: string, box: (b: any, at: string) => void) => {
-    if (!pic || typeof pic !== "object") { problems.push(`${where}: { "caption", "${boxKey}", "${arrowKey}" }`); return; }
-    if (!filled(pic.caption)) problems.push(`${where}.caption: one or two sentences on what ${what} shows`);
-    budget(`${where}.caption`, "a caption", pic.caption, LIMITS.caption);
-    const boxes: unknown = (pic as any)[boxKey], arrows: unknown = (pic as any)[arrowKey] ?? [];
-    if (!Array.isArray(boxes) || !boxes.length) { problems.push(`${where}.${boxKey}: a list of what ${what} draws`); return; }
-    if (boxes.length > LIMITS.boxes) problems.push(`${where}.${boxKey}: ${boxes.length} of them, and ${what} takes at most ${LIMITS.boxes} — keep the main ones`);
-    const names = new Set<string>(), touched = new Set<string>();
-    for (const b of boxes) {
-      if (!filled(b?.name)) { problems.push(`${where}.${boxKey}: each one needs a name`); continue; }
-      const at = `${where} ${b.name}`;
-      if (names.has(b.name)) problems.push(`${at}: named twice`);
-      names.add(b.name);
-      if (!CHANGES.includes(b.change)) problems.push(`${at}: change is added, changed, removed or none`);
-      box(b, at);
-    }
-    if (!Array.isArray(arrows)) { problems.push(`${where}.${arrowKey}: a list`); return; }
-    if (arrows.length > LIMITS.arrows) problems.push(`${where}.${arrowKey}: ${arrows.length} of them, and ${what} takes at most ${LIMITS.arrows}`);
-    for (const a of arrows) {
-      const at = `${where} ${a?.from ?? "?"} → ${a?.to ?? "?"}`;
-      for (const end of [a?.from, a?.to]) {
-        if (!names.has(end)) problems.push(`${at}: ${JSON.stringify(end)} is not in ${where}.${boxKey}`);
-        else touched.add(end);
-      }
-      if (!filled(a?.label)) problems.push(`${at}: needs a label, a few words on what it means`);
-      budget(at, "a label", a?.label, LIMITS.label);
-    }
-    if (names.size > 1) for (const name of names) if (!touched.has(name)) problems.push(`${where} ${name}: no arrow touches it — connect it, or leave it out`);
-  };
-
   const purpose = review.purpose;
   const goalIds = new Set<string>(), parentIds = new Set<string>();
   if (!purpose || typeof purpose !== "object") {
@@ -128,7 +88,6 @@ export function levelProblems(review: Review): string[] {
   } else if (purpose.absent !== undefined) {
     if (!filled(purpose.absent)) problems.push(`purpose.absent: say why this PR touches no goal`);
     if (purpose.goals?.length || purpose.nonGoals?.length) problems.push(`purpose: it is absent or it has goals, not both`);
-    if (purpose.map !== undefined) problems.push(`purpose.map: a PR with no high level has no domain map to draw`);
   } else {
     if (!filled(purpose.subject)) problems.push(`purpose.subject: what this PR brings, in a few words, for the page's question "Why do we need …?"`);
     budget("purpose.subject", "the subject", purpose.subject, LIMITS.subject);
@@ -156,17 +115,8 @@ export function levelProblems(review: Review): string[] {
       budget(`purpose.sources ${i + 1} label`, "a source's label", s?.label, LIMITS.sourceLabel);
       budget(`purpose.sources ${i + 1} note`, "a source's note", s?.note, LIMITS.sourceNote);
     }
-    if (purpose.map === undefined) problems.push(`purpose.map: draw the domain, its main entities and how they relate, as { "caption", "entities", "relations" }`);
-    else {
-      const declared = new Set((review.features ?? []).flatMap((f) => (f.entities ?? []).map((e) => e?.name)).filter(filled));
-      picture("purpose.map", "the domain map", purpose.map, "entities", "relations", (e, at) => {
-        if (e.change === "none" || !CHANGES.includes(e.change)) return;
-        if (!filled(e.summary)) problems.push(`${at}: an entity this PR ${e.change === "added" ? "adds" : e.change === "removed" ? "removes" : "changes"} says what it is in "summary"`);
-        else budget(`${at} summary`, "a summary", e.summary, LIMITS.statement);
-        if (!declared.has(e.name)) problems.push(`${at}: is ${e.change}, and no feature has an entity of that name — use the name the feature's entities give it`);
-      });
-    }
   }
+  if (purpose && typeof purpose === "object" && "map" in purpose) problems.push(`purpose.map: the lens document draws the domain now, as a data-model view at the top of its views`);
 
   const absent = !!purpose?.absent;
   budget("pr.exposure", "who it reaches", review.pr?.exposure, LIMITS.exposure);
@@ -250,36 +200,60 @@ export function levelProblems(review: Review): string[] {
     }
   }
 
-  if (review.architecture === undefined) {
-    if (!absent) problems.push(`architecture: draw the system, the parts this PR touches and what calls what, as { "caption", "parts", "calls" }`);
+  const lens = isLensDoc(review.lens) ? review.lens : undefined;
+  const placed = new Map((lens ? placedViews(lens.views) : []).map((p) => [p.view.id, p]));
+  const nodes = new Set(lens?.nodes.map((n) => n.id));
+  if (!lens) {
+    if (!absent) problems.push(`lens: the PR Lens graph document of this PR, as the path of its JSON file relative to review.json — it draws the domain, the system and its flows`);
   } else {
-    picture("architecture", "the architecture", review.architecture, "parts", "calls", (part, at) => {
-      if (!PART_KINDS.includes(part.kind)) problems.push(`${at}: kind is actor, page, service, store or external`);
-    });
-    const arch = review.architecture, parts = new Set((Array.isArray(arch.parts) ? arch.parts : []).map((p) => p?.name));
-    const featureIds = new Set((review.features ?? []).map((f) => f.id));
-    if (arch.endpoints === undefined) {
-      if (!absent) problems.push(`architecture.endpoints: the endpoints, RPCs and operations this PR adds, changes or removes, [] when none`);
-    } else if (!Array.isArray(arch.endpoints)) problems.push(`architecture.endpoints: a list`);
-    else for (const e of arch.endpoints) {
-      if (!filled(e?.name)) { problems.push(`architecture.endpoints: each needs a name, as the code spells it`); continue; }
-      const at = `architecture endpoint ${e.name}`;
-      if (!parts.has(e.on)) problems.push(`${at}: "on" names the part that serves it, one of architecture.parts`);
-      if (!["added", "changed", "removed"].includes(e.change)) problems.push(`${at}: change is added, changed or removed`);
-      if (!Array.isArray(e.by)) problems.push(`${at}: "by" lists the parts that call it, [] when no part does, such as a health check`);
-      else for (const b of e.by) if (!parts.has(b)) problems.push(`${at}: ${JSON.stringify(b)} is not in architecture.parts`);
-      if (!filled(e.when)) problems.push(`${at}: "when" says when it is called`);
-      budget(`${at} when`, "when it is called", e.when, LIMITS.when);
-      budget(`${at} takes`, "what it takes", e.takes, LIMITS.io);
-      budget(`${at} gives`, "what it gives", e.gives, LIMITS.io);
-      if (e.feature !== undefined && !featureIds.has(e.feature)) problems.push(`${at}: ${JSON.stringify(e.feature)} is no feature of this review`);
+    const tops = [...placed.values()].filter((p) => p.top).map((p) => p.view);
+    for (const [kind, what] of [["data-model", "the main entities and how they relate, for High"], ["architecture", "the system and what calls what, for Mid"], ["data-flow", "how a request moves through the system, for Mid"]] as const) {
+      if (!absent && !tops.some((v) => v.lens === kind)) problems.push(`lens views: a ${kind} view at the top of the views, drawing ${what}`);
     }
-    const flows = arch.diagrams ?? [];
-    if (!Array.isArray(flows)) problems.push(`architecture.diagrams: a list`);
-    else {
-      if (!flows.length && !absent) problems.push(`architecture.diagrams: the flows across the parts as sequence diagrams, and how an entity's state changes as a state diagram`);
-      for (const [i, d] of flows.entries()) if (!filled(d?.title)) problems.push(`architecture diagram ${i + 1}: needs a title that says what it shows`);
+    for (const v of tops) {
+      if (!filled(v.summary)) problems.push(`lens view ${v.id}: needs a summary, what the reviewer signs about this picture`);
+      budget(`lens view ${v.id} summary`, "a view's summary", v.summary, LIMITS.caption);
     }
+    const shown = new Set((review.features ?? []).flatMap((f) => (Array.isArray(f.lens) ? f.lens : [])));
+    for (const { view, top } of placed.values()) {
+      if (!top && !shown.has(view.id)) problems.push(`lens view ${view.id}: a drill-down no feature shows — list it in the "lens" of the feature it explains, or drop it`);
+    }
+  }
+  for (const f of review.features ?? []) {
+    if (f.lens === undefined) continue;
+    const fw = `feature ${f.id} lens`;
+    if (!Array.isArray(f.lens) || !f.lens.length || !f.lens.every(filled)) { problems.push(`${fw}: a list of the lens document's view ids to draw on the feature's page`); continue; }
+    if (!lens) { problems.push(`${fw}: names views, and the review has no lens document`); continue; }
+    for (const id of f.lens) {
+      const p = placed.get(id);
+      if (!p) problems.push(`${fw}: ${JSON.stringify(id)} is no view of the lens document`);
+      else if (p.top) problems.push(`${fw}: ${id} is at the top of the views, so ${p.view.lens === "data-model" ? "High" : "the system page"} draws it already — nest it under a top view to draw it here instead`);
+    }
+  }
+  const arch = review.architecture;
+  if (arch && typeof arch === "object") {
+    for (const key of ["caption", "parts", "calls", "diagrams"]) {
+      if (key in arch) problems.push(`architecture.${key}: the lens document draws the system now, its parts in architecture views and its calls in data-flow views`);
+    }
+  }
+  const featureIds = new Set((review.features ?? []).map((f) => f.id));
+  const endpoints = arch?.endpoints;
+  if (endpoints === undefined) {
+    if (!absent) problems.push(`architecture.endpoints: the endpoints, RPCs and operations this PR adds, changes or removes, [] when none`);
+  } else if (!Array.isArray(endpoints)) problems.push(`architecture.endpoints: a list`);
+  else if (endpoints.length && !lens) problems.push(`architecture.endpoints: "on" and "by" name nodes of the lens document, and the review has none`);
+  else for (const e of endpoints) {
+    if (!filled(e?.name)) { problems.push(`architecture.endpoints: each needs a name, as the code spells it`); continue; }
+    const at = `architecture endpoint ${e.name}`;
+    if (!nodes.has(e.on)) problems.push(`${at}: "on" names the node of the lens document that serves it, by its id`);
+    if (!["added", "changed", "removed"].includes(e.change)) problems.push(`${at}: change is added, changed or removed`);
+    if (!Array.isArray(e.by)) problems.push(`${at}: "by" lists the lens nodes that call it, by id, [] when none does, such as a health check`);
+    else for (const b of e.by) if (!nodes.has(b)) problems.push(`${at}: ${JSON.stringify(b)} is no node of the lens document`);
+    if (!filled(e.when)) problems.push(`${at}: "when" says when it is called`);
+    budget(`${at} when`, "when it is called", e.when, LIMITS.when);
+    budget(`${at} takes`, "what it takes", e.takes, LIMITS.io);
+    budget(`${at} gives`, "what it gives", e.gives, LIMITS.io);
+    if (e.feature !== undefined && !featureIds.has(e.feature)) problems.push(`${at}: ${JSON.stringify(e.feature)} is no feature of this review`);
   }
 
   if (!Array.isArray(review.libraries)) problems.push(`libraries: the libraries and frameworks this PR adds, upgrades or removes — [] when none`);

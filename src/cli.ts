@@ -153,8 +153,10 @@ try {
   if (command === "build") {
     await Bun.write(opt.out, built.html);
     const feats = built.review.features;
+    const lensViews = typeof built.review.lens === "object" && "views" in built.review.lens ? Object.keys(built.review.lens.views).length : 0;
     console.error(`wrote ${opt.out} (${Math.round(Bun.file(opt.out).size / 1024)} KB): ${feats.length} features, ` +
-      `${feats.filter((f) => f.screenshots).length} with screenshots, ${feats.reduce((n, f) => n + (f.diagrams?.length ?? 0), 0)} diagrams`);
+      `${feats.filter((f) => f.screenshots).length} with screenshots, ${feats.reduce((n, f) => n + (f.diagrams?.length ?? 0), 0)} diagrams` +
+      (lensViews ? `, ${lensViews} lens views` : ""));
     for (const line of built.log) console.error(`  ${line}`);
     process.exit(0);
   }

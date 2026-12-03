@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseUnifiedDiff, type Feature, type Review } from "./build.ts";
+import { parseGraphDoc } from "@coldtea/pr-lens-schema";
+import { loadLens } from "./lens.ts";
 import { alignment, decisionUnits, diffProblems, findings, levelProblems, type Behaviour } from "./levels.ts";
 import { classify, decided } from "./serve.ts";
 
@@ -37,17 +39,38 @@ const feature = (over: Partial<Feature> = {}): Feature => ({
   behaviours: [behaviour()],
   ...over,
 });
-const MAP = {
-  caption: "An order belongs to a customer.",
-  entities: [{ name: "Order", change: "none" as const }, { name: "Customer", change: "none" as const }],
-  relations: [{ from: "Order", to: "Customer", label: "belongs to" }],
+const LENS_DOC = {
+  schemaVersion: "0.3.1", kind: "graph", title: "Refunds",
+  lenses: ["architecture", "data-flow", "data-model"],
+  provenance: { repo: { owner: "o", name: "r" }, base: { sha: "a".repeat(40) }, head: { sha: "b".repeat(40) } },
+  lanes: [{ id: "web", label: "Web" }, { id: "backend", label: "Backend" }],
+  nodes: [
+    { id: "shop", label: "Shop", kind: "ui", delta: "modified", lane: "web" },
+    { id: "payments", label: "Payments", kind: "service", delta: "added", lane: "backend" },
+  ],
+  edges: [{ id: "shop-payments", from: "shop", to: "payments", kind: "http", delta: "added", label: "asks for a refund" }],
+  flows: [{
+    id: "refund", title: "A refund is paid out", delta: "added", participants: [{ node: "shop" }, { node: "payments" }],
+    messages: [{ id: "post", from: "shop", to: "payments", label: "POST /refunds", kind: "sync", delta: "added" }],
+  }],
+  dataModel: {
+    stores: [{ id: "db", label: "Orders", platform: "Postgres" }],
+    tables: [
+      { id: "order", label: "order", store: "db", delta: "unchanged", columns: [{ name: "id", type: "uuid", key: "primary", delta: "unchanged" }] },
+      { id: "refund", label: "refund", store: "db", delta: "added", summary: "Money sent back.", columns: [{ name: "id", type: "uuid", key: "primary", delta: "added" }, { name: "order_id", type: "uuid", key: "foreign", delta: "added" }] },
+    ],
+    relations: [{ id: "refund-order", from: { table: "refund", column: "order_id" }, to: { table: "order", column: "id" }, delta: "added", label: "returns the money of" }],
+  },
+  views: [
+    { id: "domain", title: "Orders and refunds", lens: "data-model", summary: "A refund returns the money of one order." },
+    { id: "system", title: "The shop and payments", lens: "architecture", summary: "The shop asks the new payment service for refunds." },
+    { id: "refund-flow", title: "A refund is paid out", lens: "data-flow", summary: "The shop posts the refund, and payments pays it out.", scope: { kind: "selection", flows: ["refund"] } },
+  ],
 };
+const lens = (over: Record<string, unknown> = {}) => parseGraphDoc({ ...LENS_DOC, ...over });
+const LENS = lens();
 const SYSTEM = {
-  caption: "The shop asks the payment service for refunds.",
-  parts: [{ name: "Shop", kind: "page" as const, change: "changed" as const }, { name: "Payments", kind: "service" as const, change: "added" as const }],
-  calls: [{ from: "Shop", to: "Payments", label: "asks for a refund" }],
-  endpoints: [{ name: "POST /refunds", on: "Payments", change: "added" as const, by: ["Shop"], when: "a customer asks for a refund", takes: "an order id", gives: "the refund" }],
-  diagrams: [{ title: "A refund is paid out", mermaid: "sequenceDiagram\n  Shop->>Payments: POST /refunds" }],
+  endpoints: [{ name: "POST /refunds", on: "payments", change: "added" as const, by: ["shop"], when: "a customer asks for a refund", takes: "an order id", gives: "the refund" }],
 };
 const ASK = {
   subject: "refunds",
@@ -56,7 +79,8 @@ const ASK = {
 };
 const review = (over: Partial<Review> = {}, ...features: Feature[]): Review => ({
   pr: { repo: "o/r", title: "Refunds" },
-  purpose: { ...ASK, summary: "Customers can get refunds.", goals: [{ id: "G1", text: "A customer can undo a payment.", source: "stated", from: "ticket" }], map: MAP },
+  purpose: { ...ASK, summary: "Customers can get refunds.", goals: [{ id: "G1", text: "A customer can undo a payment.", source: "stated", from: "ticket" }] },
+  lens: LENS,
   architecture: SYSTEM,
   libraries: [],
   features: features.length ? features : [feature()],
@@ -103,7 +127,7 @@ describe("levelProblems", () => {
   });
 
   test("every level has a size it may not outgrow", () => {
-    const long = review({ purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: words(31), source: "inferred" }], map: MAP } });
+    const long = review({ purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: words(31), source: "inferred" }] } });
     expect(levelProblems(long)).toEqual([`purpose goal G1: 31 words, and a goal takes at most 30`]);
     const rules = Array.from({ length: 8 }, (_, i) => ({ id: `R${i + 1}`, text: "A rule.", source: "inferred" as const }));
     expect(levelProblems(review({}, feature({ rules })))).toEqual([`feature refund: 8 rules, and a feature takes at most 7 — split the feature or merge rules`]);
@@ -176,57 +200,49 @@ describe("levelProblems", () => {
     ]);
   });
 
-  const map = (over = {}) => ({
-    caption: "A refund belongs to a paid order.",
-    entities: [{ name: "Order", change: "none" as const }, { name: "Refund", change: "added" as const, summary: "Money sent back for a paid order." }],
-    relations: [{ from: "Refund", to: "Order", label: "returns the money of" }],
-    ...over,
-  });
-  const architecture = (over = {}) => ({
-    caption: "The shop asks the payment service for refunds.",
-    parts: [{ name: "Shop", kind: "page" as const, change: "changed" as const }, { name: "Payments", kind: "service" as const, change: "added" as const }],
-    calls: [{ from: "Shop", to: "Payments", label: "asks for a refund" }],
-    endpoints: SYSTEM.endpoints,
-    diagrams: SYSTEM.diagrams,
-    ...over,
-  });
-  const declares = feature({ entities: [{ name: "Refund", change: "added", summary: "Money sent back." }] });
-
-  test("a domain map and an architecture pass when every box is named, connected and declared", () => {
-    expect(levelProblems(review({ purpose: { ...review().purpose, map: map() }, architecture: architecture() }, declares))).toEqual([]);
+  test("a review with a high level draws its domain, its system and a flow with the lens document", () => {
+    expect(levelProblems(review({ lens: undefined, architecture: { endpoints: [] } }))).toEqual([
+      "lens: the PR Lens graph document of this PR, as the path of its JSON file relative to review.json — it draws the domain, the system and its flows",
+    ]);
+    const onlySystem = lens({ views: [LENS_DOC.views[1]] });
+    expect(levelProblems(review({ lens: onlySystem }))).toEqual([
+      "lens views: a data-model view at the top of the views, drawing the main entities and how they relate, for High",
+      "lens views: a data-flow view at the top of the views, drawing how a request moves through the system, for Mid",
+    ]);
+    expect(levelProblems(review({ purpose: { absent: "A bug fix." }, lens: undefined, architecture: undefined }, feature({ serves: undefined })))).toEqual([]);
   });
 
-  test("the domain map draws only entities a feature declares, and every box has an arrow", () => {
-    const drawn = map({
-      entities: [
-        { name: "Order", change: "none" }, { name: "Refund", change: "added", summary: "Money sent back." },
-        { name: "Voucher", change: "added", summary: "Credit instead of money." }, { name: "Shelf", change: "none" },
-      ],
-      relations: [{ from: "Refund", to: "Order", label: "returns the money of" }, { from: "Voucher", to: "Basket", label: "is spent in the whole basket at once" }],
-    });
-    expect(levelProblems(review({ purpose: { ...review().purpose, map: drawn } }, declares))).toEqual([
-      "purpose.map Voucher: is added, and no feature has an entity of that name — use the name the feature's entities give it",
-      'purpose.map Voucher → Basket: "Basket" is not in purpose.map.entities',
-      "purpose.map Voucher → Basket: 8 words, and a label takes at most 5",
-      "purpose.map Shelf: no arrow touches it — connect it, or leave it out",
+  test("a top view's summary is what the reviewer signs, and it stays short", () => {
+    const [domain, system, flow] = LENS_DOC.views;
+    const { summary: _, ...bare } = domain!;
+    expect(levelProblems(review({ lens: lens({ views: [bare, { ...system, summary: words(51) }, flow] }) }))).toEqual([
+      "lens view domain: needs a summary, what the reviewer signs about this picture",
+      "lens view system summary: 51 words, and a view's summary takes at most 50",
     ]);
   });
 
-  test("an architecture says what kind each part is and whether this PR changes it", () => {
-    const parts = [{ name: "Shop", kind: "page", change: "changed" }, { name: "Payments", kind: "microservice", change: "new" }];
-    expect(levelProblems(review({ architecture: architecture({ parts }) }))).toEqual([
-      "architecture Payments: change is added, changed, removed or none",
-      "architecture Payments: kind is actor, page, service, store or external",
+  test("a drill-down is drawn on the page of the feature that lists it", () => {
+    const [domain, system, flow] = LENS_DOC.views;
+    const nested = lens({ views: [domain, { ...system, children: [{ id: "inside", title: "Inside payments", lens: "architecture", scope: { kind: "selection", nodes: ["payments"] } }] }, flow] });
+    expect(levelProblems(review({ lens: nested }))).toEqual([
+      'lens view inside: a drill-down no feature shows — list it in the "lens" of the feature it explains, or drop it',
+    ]);
+    expect(levelProblems(review({ lens: nested }, feature({ lens: ["inside"] })))).toEqual([]);
+    expect(levelProblems(review({ lens: nested }, feature({ lens: ["inside", "outside", "system"] })))).toEqual([
+      'feature refund lens: "outside" is no view of the lens document',
+      "feature refund lens: system is at the top of the views, so the system page draws it already — nest it under a top view to draw it here instead",
     ]);
   });
 
-  test("a review with a high level draws its domain and its system", () => {
-    const { map: _, ...bare } = review().purpose!;
-    expect(levelProblems(review({ purpose: bare, architecture: undefined }))).toEqual([
-      `purpose.map: draw the domain, its main entities and how they relate, as { "caption", "entities", "relations" }`,
-      `architecture: draw the system, the parts this PR touches and what calls what, as { "caption", "parts", "calls" }`,
+  test("the pictures zreview drew itself are refused: the lens document draws them", () => {
+    const old = review({ purpose: { ...review().purpose, map: {} } as Review["purpose"], architecture: { ...SYSTEM, caption: "", parts: [], calls: [], diagrams: [] } as Review["architecture"] });
+    expect(levelProblems(old)).toEqual([
+      "purpose.map: the lens document draws the domain now, as a data-model view at the top of its views",
+      "architecture.caption: the lens document draws the system now, its parts in architecture views and its calls in data-flow views",
+      "architecture.parts: the lens document draws the system now, its parts in architecture views and its calls in data-flow views",
+      "architecture.calls: the lens document draws the system now, its parts in architecture views and its calls in data-flow views",
+      "architecture.diagrams: the lens document draws the system now, its parts in architecture views and its calls in data-flow views",
     ]);
-    expect(levelProblems(review({ purpose: { absent: "A bug fix." }, architecture: undefined }, feature({ serves: undefined })))).toEqual([]);
   });
 
   test("a review with a high level asks why it is needed: a subject, the problem, and why it is the right one", () => {
@@ -246,24 +262,37 @@ describe("levelProblems", () => {
     ]);
   });
 
-  test("the API names where each endpoint runs, who calls it and when", () => {
+  test("the API names the lens node each endpoint runs on, who calls it and when", () => {
     const endpoints = [
-      { name: "POST /refunds", on: "Payments", change: "added", by: ["Shop"], when: "a customer asks for a refund" },
-      { name: "GET /refunds/{id}", on: "Ledger", change: "new", by: ["Shop", "Mobile app"], when: "", feature: "receipts" },
+      { name: "POST /refunds", on: "payments", change: "added", by: ["shop"], when: "a customer asks for a refund" },
+      { name: "GET /refunds/{id}", on: "ledger", change: "new", by: ["shop", "mobile"], when: "", feature: "receipts" },
     ];
-    expect(levelProblems(review({ architecture: { ...SYSTEM, endpoints, diagrams: [] } as Review["architecture"] }))).toEqual([
-      'architecture endpoint GET /refunds/{id}: "on" names the part that serves it, one of architecture.parts',
+    expect(levelProblems(review({ architecture: { endpoints } as Review["architecture"] }))).toEqual([
+      'architecture endpoint GET /refunds/{id}: "on" names the node of the lens document that serves it, by its id',
       "architecture endpoint GET /refunds/{id}: change is added, changed or removed",
-      'architecture endpoint GET /refunds/{id}: "Mobile app" is not in architecture.parts',
+      'architecture endpoint GET /refunds/{id}: "mobile" is no node of the lens document',
       'architecture endpoint GET /refunds/{id}: "when" says when it is called',
       'architecture endpoint GET /refunds/{id}: "receipts" is no feature of this review',
-      "architecture.diagrams: the flows across the parts as sequence diagrams, and how an entity's state changes as a state diagram",
+    ]);
+    expect(levelProblems(review({ purpose: { absent: "A bug fix." }, lens: undefined }, feature({ serves: undefined })))).toEqual([
+      'architecture.endpoints: "on" and "by" name nodes of the lens document, and the review has none',
     ]);
   });
+});
 
-  test("a PR with no high level draws no domain map", () => {
-    const r = review({ purpose: { absent: "A bug fix.", map: map() } }, feature({ serves: undefined }));
-    expect(levelProblems(r)).toContain("purpose.map: a PR with no high level has no domain map to draw");
+describe("loadLens", () => {
+  test("a lens document is checked against the PR Lens contract, every problem with its path", async () => {
+    expect((await loadLens(LENS_DOC, ".")).problems).toEqual([]);
+    const broken = { ...LENS_DOC, edges: [{ ...LENS_DOC.edges[0], to: "ledger" }] };
+    const { doc, problems } = await loadLens(broken, ".");
+    expect(doc).toBeUndefined();
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((p) => p.startsWith("lens "))).toBe(true);
+    expect(problems.join("\n")).toContain("ledger");
+  });
+
+  test("a path is read relative to review.json", async () => {
+    expect((await loadLens("nowhere.json", import.meta.dir)).problems).toEqual(["lens: nowhere.json is not there — the path is relative to review.json"]);
   });
 });
 
@@ -300,7 +329,7 @@ describe("diffProblems", () => {
 describe("alignment", () => {
   test("it reports what nothing serves, what nothing checks and what is only derived", () => {
     const loose = review(
-      { purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }, { id: "G2", text: "Refund in any currency.", source: "inferred" }], map: MAP } },
+      { purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }, { id: "G2", text: "Refund in any currency.", source: "inferred" }] } },
       feature({
         rules: [
           { id: "R1", text: "A paid order can be refunded once.", source: "inferred" },
@@ -329,7 +358,7 @@ describe("alignment", () => {
 
   test("a rule serves a goal on its own, whatever its feature serves", () => {
     const own = review(
-      { purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }], nonGoals: [{ id: "N1", text: "Partial refunds.", source: "inferred" }], map: MAP } },
+      { purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }], nonGoals: [{ id: "N1", text: "Partial refunds.", source: "inferred" }] } },
       feature({ rules: [{ id: "R1", text: "A refund is always for the whole order.", source: "inferred", serves: ["N1"] }] }),
     );
     expect(levelProblems(own)).toEqual([]);
