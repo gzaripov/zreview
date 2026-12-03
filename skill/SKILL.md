@@ -206,7 +206,8 @@ is optional.
 - `architecture.endpoints`: every HTTP route, RPC and API operation this PR
   adds, changes or removes, `[]` when none. Each has a `name` as the code
   spells it (`POST /api/v1/records`, `StartUpload`), `on`, the part that
-  serves it, `by`, the parts that call it, a `change` (`added`, `changed`
+  serves it, `by`, the parts that call it (`[]` for a health check nothing
+  in the system calls), a `change` (`added`, `changed`
   or `removed`), `when`, the situation it is called in (at most 15 words),
   `takes` and `gives`, what goes in and what comes back (at most 10 words
   each, in the map's entity names where they fit), and `feature`, the id of
@@ -214,7 +215,9 @@ is optional.
 - `architecture.diagrams`: at least one. A `sequenceDiagram` for each main
   path across the parts, with the participants named as `parts`: each
   message names the endpoint and the entity it carries, each reply what
-  comes back, and a `Note over` marks where an entity's state changes. A
+  comes back, and a `Note over` marks where an entity's state changes.
+  Keep a flow to at most six participants and a message to at most eight
+  words, and split a longer path in two: the page draws it at full size. A
   `stateDiagram-v2` for each entity whose status changes, each transition
   labelled with what causes it. Each has a `title` that says what it shows.
 

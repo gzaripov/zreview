@@ -266,7 +266,7 @@ export function levelProblems(review: Review): string[] {
       const at = `architecture endpoint ${e.name}`;
       if (!parts.has(e.on)) problems.push(`${at}: "on" names the part that serves it, one of architecture.parts`);
       if (!["added", "changed", "removed"].includes(e.change)) problems.push(`${at}: change is added, changed or removed`);
-      if (!Array.isArray(e.by) || !e.by.length) problems.push(`${at}: "by" lists the parts that call it`);
+      if (!Array.isArray(e.by)) problems.push(`${at}: "by" lists the parts that call it, [] when no part does, such as a health check`);
       else for (const b of e.by) if (!parts.has(b)) problems.push(`${at}: ${JSON.stringify(b)} is not in architecture.parts`);
       if (!filled(e.when)) problems.push(`${at}: "when" says when it is called`);
       budget(`${at} when`, "when it is called", e.when, LIMITS.when);

@@ -108,7 +108,7 @@
     if (drawn.has(key) || drawing.has(key)) return;
     const id = `mmd-${++drawCount}`, turn = themeTurn;
     drawing.add(key);
-    mermaid.render(id, source).then(r => ({ svg: r.svg }), e => { document.getElementById(`d${id}`)?.remove(); return { error: e.message }; }).then(hit => {
+    mermaid.render(id, source).then(r => ({ svg: /aria-roledescription="sequence"/.test(r.svg) ? r.svg.replace(/style="max-width: ([\d.]+)px;"/, 'style="width: $1px; max-width: none;"') : r.svg }), e => { document.getElementById(`d${id}`)?.remove(); return { error: e.message }; }).then(hit => {
       drawing.delete(key);
       if (turn !== themeTurn) return drawFigures();
       drawn.set(key, hit);
@@ -117,10 +117,15 @@
         if (drawKey(box.dataset.source) !== key) continue;
         box.classList.remove('pending'); box.innerHTML = figureBody(hit);
       }
+      fitWide();
       if (held?.isConnected) scrollBy(0, held.getBoundingClientRect().top - top);
     });
   }
-  function drawFigures() { main.querySelectorAll('.diagram.pending').forEach(box => draw(box.dataset.source)); }
+  const fitWide = () => main.querySelectorAll('.diagram svg[aria-roledescription="sequence"]').forEach(svg => {
+    const full = +(svg.dataset.full ||= parseFloat(svg.style.width) || 0), room = svg.parentElement.clientWidth - 40;
+    if (full && room > 0) svg.style.width = full <= room * 1.25 ? '100%' : `${full}px`;
+  });
+  function drawFigures() { main.querySelectorAll('.diagram.pending').forEach(box => draw(box.dataset.source)); fitWide(); }
   const drawAhead = () => (window.requestIdleCallback || setTimeout)(() => data.features.forEach(f => (f.diagrams || []).forEach(d => draw(d.mermaid))));
   const items = new Map();
   if (LAYERED) {
@@ -1192,7 +1197,7 @@
     return `${figure({ mermaid: source })}${key}${ents.length ? `<ul class="d4-ents">${ents.map(x => `<li><b>${esc(x.name)}</b><i>${esc(x.change)}</i>${inl(x.summary)}</li>`).join('')}</ul>` : ''}`;
   }
   function apiTable(eps) {
-    const row = (e) => `<tr class="${esc(e.change)}"><td><code>${esc(e.name)}</code><span>on ${esc(e.on)}${e.change === 'added' ? '' : `, ${esc(e.change)}`}</span></td><td>${esc((e.by || []).join(', '))}</td><td>${inl(e.when || '')}</td><td>${inl(e.takes || '–')}<i>→</i>${inl(e.gives || '–')}</td></tr>`;
+    const row = (e) => `<tr class="${esc(e.change)}"><td><code>${esc(e.name)}</code><span>on ${esc(e.on)}${e.change === 'added' ? '' : `, ${esc(e.change)}`}</span></td><td>${esc((e.by || []).join(', ')) || '–'}</td><td>${inl(e.when || '')}</td><td>${inl(e.takes || '–')}<i>→</i>${inl(e.gives || '–')}</td></tr>`;
     return `<table class="d4-api"><thead><tr><th>Endpoint</th><th>Called by</th><th>When</th><th>In → out</th></tr></thead><tbody>${eps.map(row).join('')}</tbody></table>`;
   }
   function clauseHtml(id, cur) {
