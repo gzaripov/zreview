@@ -452,8 +452,9 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
 
 - A PR too small to have goals says `"purpose": { "absent": "why" }` and is
   read on Mid and Low only.
-- `purpose.map` and `architecture` are optional, for a PR that touches
-  entities or more than one part. Each box has a `name` and a `change`
+- A review with goals needs `purpose.map` and `architecture`, and the build
+  refuses it without them. One with `purpose.absent` has no map, and its
+  architecture is optional. Each box has a `name` and a `change`
   (`added`, `changed`, `removed` or `none`); a part also has a `kind`
   (`actor`, `page`, `service`, `store` or `external`). An entity the PR adds
   or changes needs a `summary` and the name a feature's `entities` give it.

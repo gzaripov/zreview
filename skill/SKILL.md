@@ -181,8 +181,10 @@ reviewer, who signs them clause by clause, in this order:
 
 **Draw the domain and the system.** Both are pictures the page draws from
 data, marks what this PR adds or changes in, and asks the reviewer to sign.
-Leave either out when it would show nothing: a PR that touches no entity
-has no map, and one that stays inside one part has no architecture.
+A review with goals needs both, and the build refuses it without them. When
+the PR adds or changes no entity, draw the existing ones its goals are
+about, all `none`. A PR read on two levels has no map, and its architecture
+is optional.
 
 - `purpose.map`: `caption`, one or two sentences on what to see; `entities`,
   at most 12, each a `name`, a `change` (`added`, `changed`, `removed` or

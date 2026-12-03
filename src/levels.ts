@@ -142,7 +142,8 @@ export function levelProblems(review: Review): string[] {
     for (const [i, s] of (purpose.sources ?? []).entries()) {
       if (!filled(s?.label) || typeof s?.read !== "boolean") problems.push(`purpose.sources ${i + 1}: a label, and "read": true or false`);
     }
-    if (purpose.map !== undefined) {
+    if (purpose.map === undefined) problems.push(`purpose.map: draw the domain, its main entities and how they relate, as { "caption", "entities", "relations" }`);
+    else {
       const declared = new Set((review.features ?? []).flatMap((f) => (f.entities ?? []).map((e) => e?.name)).filter(filled));
       picture("purpose.map", "the domain map", purpose.map, "entities", "relations", (e, at) => {
         if (e.change === "none" || !CHANGES.includes(e.change)) return;
@@ -234,7 +235,9 @@ export function levelProblems(review: Review): string[] {
     }
   }
 
-  if (review.architecture !== undefined) picture("architecture", "the architecture", review.architecture, "parts", "calls", (part, at) => {
+  if (review.architecture === undefined) {
+    if (!absent) problems.push(`architecture: draw the system, the parts this PR touches and what calls what, as { "caption", "parts", "calls" }`);
+  } else picture("architecture", "the architecture", review.architecture, "parts", "calls", (part, at) => {
     if (!PART_KINDS.includes(part.kind)) problems.push(`${at}: kind is actor, page, service, store or external`);
   });
 
