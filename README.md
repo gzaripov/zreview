@@ -99,8 +99,8 @@ and the page degrades to file links.
   the comments you left. The list scrolls on its own, so **Submit review**
   stays in view at the foot. `pr.exposure`, who the change reaches, sits
   under the PR title, cut to three lines until you open it; a review with
-  levels shows it on the High page instead, and lists High, Mid, Low and
-  Code in place of the features.
+  levels shows it on the High page instead, and lists High, Mid and Low in
+  place of the features.
 - **Each feature** is set as one document. The author's words run down a
   text column in the statement typeface, and zreview's own notes sit in the
   margin beside them. It shows the user scenario, what changed, the entities
@@ -187,18 +187,18 @@ static `build` keeps the state in the browser instead.
 ### Reading by levels
 
 A big PR is easier to judge compressed than through its diff. When
-`review.json` has a `purpose`, the page puts three short documents above the
-code, and you read them top down:
+`review.json` has a `purpose`, the page puts the PR in three levels, and you
+read them top down:
 
 | Level | It answers | It holds |
 |---|---|---|
-| **High** | Why does this exist? | a summary, the domain, who the change reaches, the goals and what is out of scope |
-| **Mid** | What does the product do? | per feature: the scenario and its rules, in product words, and its before/after screenshots |
-| **Low** | How does it behave? | per feature: behaviours and their proof, a capture of a case that is hard to picture, diagrams, new libraries |
+| **High** | Why does this exist? | a summary, the domain and a map of its entities, who the change reaches, the goals and what is out of scope |
+| **Mid** | What does the product do? | the system the PR changes, then per feature: the scenario and its rules, in product words, and its before/after screenshots |
+| **Low** | How does it behave, and how is it built? | per feature: behaviours and their proof, a capture of a case that is hard to picture, diagrams, and a tab away its code; new libraries |
 
-Each level is a typeset document that you sign clause by clause. High and
-Mid are one document each. Low is one per feature, so a big PR does not
-become one long page:
+Each level is a typeset document that you sign clause by clause. High is one
+document. Mid and Low are one per feature, so a big PR does not become one
+long page:
 
 - **Signing.** The box beside a clause signs it. `↵` signs the marked clause
   and goes to the next unsigned one; pressed on a clause that is off screen it
@@ -215,12 +215,17 @@ become one long page:
   signed. Where the proof is a test, its file name is a link to that test's
   line in the diff. A behaviour that has a capture shows it under its line.
   Each feature's diagrams follow its behaviours.
+- **The domain and the system.** High draws the domain's main entities and
+  how they relate, and Mid opens on the parts of the system and what calls
+  what. Both are drawn from `review.json`, mark in colour what the PR adds
+  or changes, and are signed like any clause. Under the map, each entity the
+  PR adds or changes says in a line what it is.
 - **Nothing missing.** Each level ends with a clause that says so. Sign it,
   or request a change that names what is missing. It covers what the level
   says outside its clauses, so a rework of that text takes the signature
   back: at High the summary, the domain, who the change reaches and the
-  sources. At Low it has a page of its own, The level as a whole, with the
-  new libraries.
+  sources. At Mid and Low it has a page of its own, The level as a whole,
+  and at Low that page also lists the new libraries.
 - **The decision.** A level is approved when every clause is signed, and sent
   back as soon as one carries a request. After a rework, a clause whose
   wording or proof moved loses its signature and shows what it said before;
@@ -230,24 +235,20 @@ become one long page:
   to the system sans and remembers it. Where Charter is not installed the
   page falls back to Iowan Old Style, Palatino Linotype or Georgia.
 
-With levels the sidebar has four entries and nothing else: High, Mid, Low
-and **Code**. Low and Code are read a feature at a time. On them the four
-entries shrink to a rail at the left edge, and the sidebar lists the
-features instead, each with its box and how much of it you have read. Each
-feature's page has an address of its own, `#@low/<feature id>` and
-`#@code/<feature id>`, so a link can open it.
+With levels the sidebar has three entries and nothing else: High, Mid and
+Low. Mid and Low are read a feature at a time. On them the three entries
+shrink to a rail at the left edge, and the sidebar lists the features
+instead, each with its box and how much of it you have read. Each page has
+an address of its own, `#@mid/<feature id>` and `#@low/<feature id>`, so a
+link can open it. When a feature is done, `↵` or `N` goes on to the next one.
 
-Code is the lowest level. A feature's page has what changed, the entities,
-the files with their diffs, how it was tested, and a line to sign at its
-end. You read it with the same keys. `↵` ticks the file you are on and goes
-to the next unread one, and on the line at the end it signs that feature's
-code. `C` comments on the file, `X` requests a change on the feature, `U`
-undoes, `J` and `K` move, `N` finds the next unread file. When a feature is
-done, at Low or in the code, `↵` or `N` goes on to the next one. Each feature
-says how many rules and behaviours its code is behind and links back to
-them, and a link to a feature from a level opens its code. Reading the code
-is optional: the review is decided on the levels, but a change requested on
-a feature's code still sends it back.
+A feature at Low has two tabs, **Behaviours** and **Code**, and `C` switches
+between them. The code tab, `#@low/<feature id>/code`, has what changed, the
+entities with their fields and examples, the files with their diffs and how
+it was tested. Tick a file when you have read it, or open Focus review to
+read one file at a time. A test named as a behaviour's proof links to its
+line there. Reading the code is optional: the review is decided on the
+levels. Comment on a line or on any text to leave a note for the author.
 
 ## The contract
 
@@ -422,9 +423,19 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
   "purpose": {
     "summary": "Why this PR exists, in a sentence or two.",
     "domain": "The part of the product it touches, for a reader new to it.",
+    "map": {
+      "caption": "A refund belongs to a paid order.",
+      "entities": [ { "name": "Order", "change": "none" }, { "name": "Refund", "change": "added", "summary": "Money sent back for a paid order." } ],
+      "relations": [ { "from": "Refund", "to": "Order", "label": "returns the money of" } ]
+    },
     "goals": [ { "id": "G1", "text": "A customer can undo a payment.", "source": "stated", "from": "ticket PAY-12" } ],
     "nonGoals": [ { "id": "N1", "text": "Partial refunds.", "source": "decided", "from": "decision 2" } ],
     "sources": [ { "label": "Ticket PAY-12", "url": "https://…", "read": true } ]
+  },
+  "architecture": {
+    "caption": "The shop asks the payment service for a refund, and the service asks Stripe.",
+    "parts": [ { "name": "Shop", "kind": "page", "change": "changed" }, { "name": "Payments", "kind": "service", "change": "added" }, { "name": "Stripe", "kind": "external", "change": "none" } ],
+    "calls": [ { "from": "Shop", "to": "Payments", "label": "asks for a refund" }, { "from": "Payments", "to": "Stripe", "label": "refunds the charge" } ]
   },
   "libraries": [ { "name": "stripe", "version": "17.0.0", "change": "added", "why": "The refund call.", "where": "app/package.json" } ],
   "features": [
@@ -441,6 +452,13 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
 
 - A PR too small to have goals says `"purpose": { "absent": "why" }` and is
   read on Mid and Low only.
+- `purpose.map` and `architecture` are optional, for a PR that touches
+  entities or more than one part. Each box has a `name` and a `change`
+  (`added`, `changed`, `removed` or `none`); a part also has a `kind`
+  (`actor`, `page`, `service`, `store` or `external`). An entity the PR adds
+  or changes needs a `summary` and the name a feature's `entities` give it.
+  Every arrow joins two boxes and has a label of at most five words, every
+  box has an arrow, and each picture takes at most 12 boxes.
 - Every goal, non-goal and rule says where it comes from. `"source"` is
   `stated` (with `from` naming where), `decided` (the author's call, because
   nothing above settles it) or `inferred` (read off the change, written down

@@ -157,6 +157,53 @@ describe("levelProblems", () => {
       `libraries: the libraries and frameworks this PR adds, upgrades or removes — [] when none`,
     ]);
   });
+
+  const map = (over = {}) => ({
+    caption: "A refund belongs to a paid order.",
+    entities: [{ name: "Order", change: "none" as const }, { name: "Refund", change: "added" as const, summary: "Money sent back for a paid order." }],
+    relations: [{ from: "Refund", to: "Order", label: "returns the money of" }],
+    ...over,
+  });
+  const architecture = (over = {}) => ({
+    caption: "The shop asks the payment service for refunds.",
+    parts: [{ name: "Shop", kind: "page" as const, change: "changed" as const }, { name: "Payments", kind: "service" as const, change: "added" as const }],
+    calls: [{ from: "Shop", to: "Payments", label: "asks for a refund" }],
+    ...over,
+  });
+  const declares = feature({ entities: [{ name: "Refund", change: "added", summary: "Money sent back." }] });
+
+  test("a domain map and an architecture pass when every box is named, connected and declared", () => {
+    expect(levelProblems(review({ purpose: { ...review().purpose, map: map() }, architecture: architecture() }, declares))).toEqual([]);
+  });
+
+  test("the domain map draws only entities a feature declares, and every box has an arrow", () => {
+    const drawn = map({
+      entities: [
+        { name: "Order", change: "none" }, { name: "Refund", change: "added", summary: "Money sent back." },
+        { name: "Voucher", change: "added", summary: "Credit instead of money." }, { name: "Shelf", change: "none" },
+      ],
+      relations: [{ from: "Refund", to: "Order", label: "returns the money of" }, { from: "Voucher", to: "Basket", label: "is spent in the whole basket at once" }],
+    });
+    expect(levelProblems(review({ purpose: { ...review().purpose, map: drawn } }, declares))).toEqual([
+      "purpose.map Voucher: is added, and no feature has an entity of that name — use the name the feature's entities give it",
+      'purpose.map Voucher → Basket: "Basket" is not in purpose.map.entities',
+      "purpose.map Voucher → Basket: 8 words, and a label takes at most 5",
+      "purpose.map Shelf: no arrow touches it — connect it, or leave it out",
+    ]);
+  });
+
+  test("an architecture says what kind each part is and whether this PR changes it", () => {
+    const parts = [{ name: "Shop", kind: "page", change: "changed" }, { name: "Payments", kind: "microservice", change: "new" }];
+    expect(levelProblems(review({ architecture: architecture({ parts }) }))).toEqual([
+      "architecture Payments: change is added, changed, removed or none",
+      "architecture Payments: kind is actor, page, service, store or external",
+    ]);
+  });
+
+  test("a PR with no high level draws no domain map", () => {
+    const r = review({ purpose: { absent: "A bug fix.", map: map() } }, feature({ serves: undefined }));
+    expect(levelProblems(r)).toContain("purpose.map: a PR with no high level has no domain map to draw");
+  });
 });
 
 describe("diffProblems", () => {

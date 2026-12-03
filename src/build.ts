@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { diagramError, mermaidVersion } from "./diagrams.ts";
 import { GROUP_KEYS, GROUPS, groupOf, isGroup } from "./groups.ts";
-import { alignment, diffProblems, findings, levelProblems, type Alignment, type Behaviour, type Library, type Purpose, type Rule } from "./levels.ts";
+import { alignment, diffProblems, findings, levelProblems, type Alignment, type Architecture, type Behaviour, type Library, type Purpose, type Rule } from "./levels.ts";
 
 export type Shots = { before?: string; after?: string; caption?: string; before_src?: string; after_src?: string };
 export type DiffLine = { t: " " | "+" | "-"; old?: number; new?: number; text: string };
@@ -59,6 +59,7 @@ export type Review = {
   features: Feature[];
   groups?: typeof GROUPS;
   purpose?: Purpose;
+  architecture?: Architecture;
   libraries?: Library[]; librariesNote?: string;
   alignment?: Alignment;
 };

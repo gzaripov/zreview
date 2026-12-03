@@ -157,26 +157,48 @@ hoist every result under one feature; the reviewer approves features.
 
 A big PR is easier to judge compressed than through its diff. When the
 reviewer asks to read top-down, or the PR is too big to hold in one head, add
-`purpose` to `review.json`. The page then puts three short documents above
-the code, and the reviewer signs them clause by clause, in this order:
+`purpose` to `review.json`. The page then puts three levels in front of the
+reviewer, who signs them clause by clause, in this order:
 
 - **High, why this exists.** `purpose.summary` and `purpose.domain`, a
   sentence or two each, then `goals` and `nonGoals`. The page prints
   `pr.exposure` after the domain as who the change reaches, so write only
-  that there and do not repeat the summary. A PR too small to have
-  goals, a bug fix, says `"purpose": { "absent": "why" }` and is read on two
-  levels.
-- **Mid, what the product does**, as a product manager would say it. Each
-  feature keeps its `scenario` and gains `rules`: how the product behaves, in
-  product words, with no mechanism. `serves` lists the goals a feature or a
-  rule serves.
-- **Low, how it behaves**, as a tester would check it. Each feature gains
-  `behaviours`, each with the rules it `checks` and its `evidence`. The
-  diagrams are read here, and so is `libraries`: everything the PR adds,
-  upgrades or removes, `[]` when none.
-- **Code**, below the levels: each feature's description, entities, files
-  and test notes, on a page of its own. The reviewer opens it when a clause
-  sends them there, so the levels have to stand without it.
+  that there and do not repeat the summary. `purpose.map` draws the domain
+  above the goals. A PR too small to have goals, a bug fix, says
+  `"purpose": { "absent": "why" }`, has no map and is read on two levels.
+- **Mid, what the product does**, as a product manager would say it. It
+  opens on `architecture`, the system this PR changes, then gives each
+  feature a page: its `scenario` and its `rules`, how the product behaves,
+  in product words, with no mechanism. `serves` lists the goals a feature
+  or a rule serves.
+- **Low, how it behaves and is built**, as a tester would check it. Each
+  feature gains `behaviours`, each with the rules it `checks` and its
+  `evidence`. The diagrams are read here, and so is `libraries`: everything
+  the PR adds, upgrades or removes, `[]` when none. The feature's code is a
+  tab away on the same page: its description, entities, files and test
+  notes. The reviewer opens it when a clause sends them there, so the
+  behaviours have to stand without it.
+
+**Draw the domain and the system.** Both are pictures the page draws from
+data, marks what this PR adds or changes in, and asks the reviewer to sign.
+Leave either out when it would show nothing: a PR that touches no entity
+has no map, and one that stays inside one part has no architecture.
+
+- `purpose.map`: `caption`, one or two sentences on what to see; `entities`,
+  at most 12, each a `name`, a `change` (`added`, `changed`, `removed` or
+  `none`) and, unless `none`, a one-line `summary`; `relations`, each a
+  `from`, a `to` and a `label` that reads from one to the other ("belongs
+  to", "pinned to"). Draw the main entities as a product manager names
+  them, and fold a table that only stores rows of another into it. An entity
+  this PR adds or changes takes the `name` a feature's `entities` give it.
+  One that is `none` is there only because a changed one points at it.
+- `architecture`: `caption`; `parts`, at most 12, each a `name`, a `kind`
+  (`actor`, `page`, `service`, `store` or `external`) and a `change`; and
+  `calls`, each a `from`, a `to` and a `label` on what goes over it.
+
+Every relation and call is one the code makes: a foreign key, an id held,
+a request sent. Names come from the code, with no fictional services. A
+label takes at most five words, and every box has an arrow.
 
 **Say where each statement comes from.** `"source": "stated"` with `from`
 naming the ticket, the PR description or the doc. `"decided"` for a call the

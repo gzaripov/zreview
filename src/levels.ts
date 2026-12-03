@@ -10,9 +10,17 @@ export type Behaviour = {
   checks?: string[]; derived?: string; flag?: string; evidence: Evidence;
   screenshots?: Shots;
 };
+export type Change = "added" | "changed" | "removed" | "none";
+export type Link = { from: string; to: string; label: string };
+export type DomainMap = { caption: string; entities: { name: string; change: Change; summary?: string }[]; relations: Link[] };
+export type Architecture = {
+  caption: string;
+  parts: { name: string; kind: "actor" | "page" | "service" | "store" | "external"; change: Change }[];
+  calls: Link[];
+};
 export type Purpose = {
   absent?: string;
-  summary?: string; domain?: string;
+  summary?: string; domain?: string; map?: DomainMap;
   goals?: Statement[]; nonGoals?: Statement[];
   sources?: { label: string; url?: string; read: boolean; note?: string }[];
 };
@@ -31,11 +39,14 @@ export const LIMITS = {
   scenario: 60, rule: 35, rules: 7,
   title: 14, step: 25, steps: 7, behaviours: 10,
   flag: 35, why: 35,
+  caption: 50, boxes: 12, arrows: 16, label: 5,
 };
 
 const PROVENANCE: readonly string[] = ["stated", "decided", "inferred"];
 const KINDS: readonly string[] = ["main", "edge", "error"];
 const EVIDENCE: readonly string[] = ["test", "stand", "reading", "none"];
+const CHANGES: readonly string[] = ["added", "changed", "removed", "none"];
+const PART_KINDS: readonly string[] = ["actor", "page", "service", "store", "external"];
 const ID = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 const MANIFEST = /^(package\.json|go\.mod|cargo\.toml|pyproject\.toml|requirements.*\.txt|pipfile|gemfile|pom\.xml|build\.gradle(\.kts)?|composer\.json|package\.swift|pubspec\.ya?ml|mix\.exs|.*\.csproj)$/i;
 
@@ -74,6 +85,35 @@ export function levelProblems(review: Review): string[] {
     else if (s.source === "stated" && !filled(s.from)) problems.push(`${where}: a stated ${what.replace(/^an? /, "")} names where it is stated, in "from"`);
     if (s.flag !== undefined) budget(`${where} flag`, "a flag", s.flag, LIMITS.flag);
   };
+  const picture = (where: string, what: string, pic: { caption?: unknown } | undefined, boxKey: string, arrowKey: string, box: (b: any, at: string) => void) => {
+    if (!pic || typeof pic !== "object") { problems.push(`${where}: { "caption", "${boxKey}", "${arrowKey}" }`); return; }
+    if (!filled(pic.caption)) problems.push(`${where}.caption: one or two sentences on what ${what} shows`);
+    budget(`${where}.caption`, "a caption", pic.caption, LIMITS.caption);
+    const boxes: unknown = (pic as any)[boxKey], arrows: unknown = (pic as any)[arrowKey] ?? [];
+    if (!Array.isArray(boxes) || !boxes.length) { problems.push(`${where}.${boxKey}: a list of what ${what} draws`); return; }
+    if (boxes.length > LIMITS.boxes) problems.push(`${where}.${boxKey}: ${boxes.length} of them, and ${what} takes at most ${LIMITS.boxes} — keep the main ones`);
+    const names = new Set<string>(), touched = new Set<string>();
+    for (const b of boxes) {
+      if (!filled(b?.name)) { problems.push(`${where}.${boxKey}: each one needs a name`); continue; }
+      const at = `${where} ${b.name}`;
+      if (names.has(b.name)) problems.push(`${at}: named twice`);
+      names.add(b.name);
+      if (!CHANGES.includes(b.change)) problems.push(`${at}: change is added, changed, removed or none`);
+      box(b, at);
+    }
+    if (!Array.isArray(arrows)) { problems.push(`${where}.${arrowKey}: a list`); return; }
+    if (arrows.length > LIMITS.arrows) problems.push(`${where}.${arrowKey}: ${arrows.length} of them, and ${what} takes at most ${LIMITS.arrows}`);
+    for (const a of arrows) {
+      const at = `${where} ${a?.from ?? "?"} → ${a?.to ?? "?"}`;
+      for (const end of [a?.from, a?.to]) {
+        if (!names.has(end)) problems.push(`${at}: ${JSON.stringify(end)} is not in ${where}.${boxKey}`);
+        else touched.add(end);
+      }
+      if (!filled(a?.label)) problems.push(`${at}: needs a label, a few words on what it means`);
+      budget(at, "a label", a?.label, LIMITS.label);
+    }
+    if (names.size > 1) for (const name of names) if (!touched.has(name)) problems.push(`${where} ${name}: no arrow touches it — connect it, or leave it out`);
+  };
 
   const purpose = review.purpose;
   const goalIds = new Set<string>(), parentIds = new Set<string>();
@@ -82,6 +122,7 @@ export function levelProblems(review: Review): string[] {
   } else if (purpose.absent !== undefined) {
     if (!filled(purpose.absent)) problems.push(`purpose.absent: say why this PR touches no goal`);
     if (purpose.goals?.length || purpose.nonGoals?.length) problems.push(`purpose: it is absent or it has goals, not both`);
+    if (purpose.map !== undefined) problems.push(`purpose.map: a PR with no high level has no domain map to draw`);
   } else {
     if (!filled(purpose.summary)) problems.push(`purpose.summary: one or two sentences on why this PR exists`);
     budget("purpose.summary", "the summary", purpose.summary, LIMITS.summary);
@@ -100,6 +141,15 @@ export function levelProblems(review: Review): string[] {
     }
     for (const [i, s] of (purpose.sources ?? []).entries()) {
       if (!filled(s?.label) || typeof s?.read !== "boolean") problems.push(`purpose.sources ${i + 1}: a label, and "read": true or false`);
+    }
+    if (purpose.map !== undefined) {
+      const declared = new Set((review.features ?? []).flatMap((f) => (f.entities ?? []).map((e) => e?.name)).filter(filled));
+      picture("purpose.map", "the domain map", purpose.map, "entities", "relations", (e, at) => {
+        if (e.change === "none" || !CHANGES.includes(e.change)) return;
+        if (!filled(e.summary)) problems.push(`${at}: an entity this PR ${e.change === "added" ? "adds" : e.change === "removed" ? "removes" : "changes"} says what it is in "summary"`);
+        else budget(`${at} summary`, "a summary", e.summary, LIMITS.statement);
+        if (!declared.has(e.name)) problems.push(`${at}: is ${e.change}, and no feature has an entity of that name — use the name the feature's entities give it`);
+      });
     }
   }
 
@@ -183,6 +233,10 @@ export function levelProblems(review: Review): string[] {
       else if ((e.by === "stand" || e.by === "reading") && !filled(e.note)) problems.push(`${where}: evidence by ${e.by} says in "note" what was seen and where`);
     }
   }
+
+  if (review.architecture !== undefined) picture("architecture", "the architecture", review.architecture, "parts", "calls", (part, at) => {
+    if (!PART_KINDS.includes(part.kind)) problems.push(`${at}: kind is actor, page, service, store or external`);
+  });
 
   if (!Array.isArray(review.libraries)) problems.push(`libraries: the libraries and frameworks this PR adds, upgrades or removes — [] when none`);
   else for (const [i, lib] of review.libraries.entries()) {

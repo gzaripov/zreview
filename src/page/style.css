@@ -104,6 +104,11 @@ main { padding: 28px 40px 80px; min-width: 0; }
 .d4-lv { margin: 0; font: var(--doc-em) 15px var(--doc); color: var(--muted); }
 .d4 h1 { font: 700 36px/1.18 var(--doc); letter-spacing: var(--doc-track); margin: 2px 0 8px; max-width: 24em; }
 .d4-ask { margin: 0 0 28px; font-style: var(--doc-em); color: var(--muted); max-width: var(--doc-col); }
+.d4-views { display: flex; gap: 24px; margin: -10px 0 28px; font: 14px var(--ui); }
+.d4-views a { padding-bottom: 6px; border-bottom: 2px solid transparent; color: var(--muted); text-decoration: none; }
+.d4-views a:hover { color: var(--fg); }
+.d4-views a.on { border-bottom-color: var(--fg); color: var(--fg); font-weight: 600; }
+.d4-views span { margin-left: 8px; font-weight: 400; color: var(--muted); }
 .d4-gate { max-width: var(--doc-col); margin-top: 0; margin-bottom: 22px; padding-left: 10px; border-left: 3px solid var(--warn); font: 13.5px/1.45 var(--ui); }
 .d4-lede { max-width: var(--doc-col); margin-bottom: 20px; }
 .d4-lede p { margin: 0 0 14px; }
@@ -184,6 +189,15 @@ main { padding: 28px 40px 80px; min-width: 0; }
 .d4-ents i { margin-right: 6px; }
 .d4-wide { margin-top: 16px; font-family: var(--ui); }
 .d4-shots { grid-column: 2 / -1; margin: 12px 0 10px; font-family: var(--ui); }
+:is(.diagram, .zoom) .node.added :is(rect, path, polygon, circle, ellipse) { stroke: var(--ok) !important; fill: var(--ok-bg) !important; }
+:is(.diagram, .zoom) .node.changed :is(rect, path, polygon, circle, ellipse) { stroke: var(--warn) !important; fill: var(--hl) !important; }
+:is(.diagram, .zoom) .node.removed :is(rect, path, polygon, circle, ellipse) { stroke: var(--bad) !important; fill: var(--bad-bg) !important; }
+:is(.diagram, .zoom) .node.ext :is(rect, path, polygon) { stroke-dasharray: 5 3 !important; }
+.d4-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 12px; font: 12.5px var(--ui); color: var(--muted); }
+.d4-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 1.5px solid var(--faint); border-radius: 3px; vertical-align: -1px; }
+.d4-key .added::before { border-color: var(--ok); background: var(--ok-bg); }
+.d4-key .changed::before { border-color: var(--warn); background: var(--hl); }
+.d4-key .removed::before { border-color: var(--bad); background: var(--bad-bg); }
 .d4-comments { margin-top: 44px; max-width: var(--doc-col); font: 13.5px/1.45 var(--ui); }
 .d4-comments h2 { font: 600 13.5px var(--ui); color: var(--muted); margin: 0 0 8px; }
 .d4-closing { margin-top: 40px; max-width: var(--doc-col); padding: 20px 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-family: var(--ui); }
