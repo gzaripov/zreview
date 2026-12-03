@@ -13,10 +13,13 @@ export type Behaviour = {
 export type Change = "added" | "changed" | "removed" | "none";
 export type Link = { from: string; to: string; label: string };
 export type DomainMap = { caption: string; entities: { name: string; change: Change; summary?: string }[]; relations: Link[] };
+export type Endpoint = { name: string; on: string; change: "added" | "changed" | "removed"; by: string[]; when: string; takes?: string; gives?: string; feature?: string };
 export type Architecture = {
   caption: string;
   parts: { name: string; kind: "actor" | "page" | "service" | "store" | "external"; change: Change }[];
   calls: Link[];
+  endpoints?: Endpoint[];
+  diagrams?: { title: string; mermaid: string }[];
 };
 export type Purpose = {
   absent?: string;
@@ -42,6 +45,7 @@ export const LIMITS = {
   flag: 35, why: 35,
   caption: 50, boxes: 12, arrows: 16, label: 5,
   subject: 8, problem: 50, exposure: 60, sourceLabel: 12, sourceNote: 25,
+  when: 15, io: 10,
 };
 
 const PROVENANCE: readonly string[] = ["stated", "decided", "inferred"];
@@ -248,9 +252,35 @@ export function levelProblems(review: Review): string[] {
 
   if (review.architecture === undefined) {
     if (!absent) problems.push(`architecture: draw the system, the parts this PR touches and what calls what, as { "caption", "parts", "calls" }`);
-  } else picture("architecture", "the architecture", review.architecture, "parts", "calls", (part, at) => {
-    if (!PART_KINDS.includes(part.kind)) problems.push(`${at}: kind is actor, page, service, store or external`);
-  });
+  } else {
+    picture("architecture", "the architecture", review.architecture, "parts", "calls", (part, at) => {
+      if (!PART_KINDS.includes(part.kind)) problems.push(`${at}: kind is actor, page, service, store or external`);
+    });
+    const arch = review.architecture, parts = new Set((Array.isArray(arch.parts) ? arch.parts : []).map((p) => p?.name));
+    const featureIds = new Set((review.features ?? []).map((f) => f.id));
+    if (arch.endpoints === undefined) {
+      if (!absent) problems.push(`architecture.endpoints: the endpoints, RPCs and operations this PR adds, changes or removes, [] when none`);
+    } else if (!Array.isArray(arch.endpoints)) problems.push(`architecture.endpoints: a list`);
+    else for (const e of arch.endpoints) {
+      if (!filled(e?.name)) { problems.push(`architecture.endpoints: each needs a name, as the code spells it`); continue; }
+      const at = `architecture endpoint ${e.name}`;
+      if (!parts.has(e.on)) problems.push(`${at}: "on" names the part that serves it, one of architecture.parts`);
+      if (!["added", "changed", "removed"].includes(e.change)) problems.push(`${at}: change is added, changed or removed`);
+      if (!Array.isArray(e.by) || !e.by.length) problems.push(`${at}: "by" lists the parts that call it`);
+      else for (const b of e.by) if (!parts.has(b)) problems.push(`${at}: ${JSON.stringify(b)} is not in architecture.parts`);
+      if (!filled(e.when)) problems.push(`${at}: "when" says when it is called`);
+      budget(`${at} when`, "when it is called", e.when, LIMITS.when);
+      budget(`${at} takes`, "what it takes", e.takes, LIMITS.io);
+      budget(`${at} gives`, "what it gives", e.gives, LIMITS.io);
+      if (e.feature !== undefined && !featureIds.has(e.feature)) problems.push(`${at}: ${JSON.stringify(e.feature)} is no feature of this review`);
+    }
+    const flows = arch.diagrams ?? [];
+    if (!Array.isArray(flows)) problems.push(`architecture.diagrams: a list`);
+    else {
+      if (!flows.length && !absent) problems.push(`architecture.diagrams: the flows across the parts as sequence diagrams, and how an entity's state changes as a state diagram`);
+      for (const [i, d] of flows.entries()) if (!filled(d?.title)) problems.push(`architecture diagram ${i + 1}: needs a title that says what it shows`);
+    }
+  }
 
   if (!Array.isArray(review.libraries)) problems.push(`libraries: the libraries and frameworks this PR adds, upgrades or removes — [] when none`);
   else for (const [i, lib] of review.libraries.entries()) {

@@ -193,8 +193,8 @@ read them top down:
 | Level | It answers | It holds |
 |---|---|---|
 | **High** | Why do we need it? | the problem and why it is the right one to solve, a map of the domain's entities, the goals and what is out of scope |
-| **Mid** | How do we solve it? | how the PR solves the problem, who it reaches and the system it changes, then per feature: the scenario and its rules, in product words, and its before/after screenshots |
-| **Low** | How does it behave, and how is it built? | per feature: behaviours and their proof, a capture of a case that is hard to picture, diagrams, and a tab away its code; new libraries |
+| **Mid** | How do we solve it? | how the PR solves the problem, who it reaches, the system it changes, its API and its flows, then per feature: the scenario and its rules, in product words, its diagrams and its before/after screenshots |
+| **Low** | How does it behave, and how is it built? | per feature: behaviours and their proof, a capture of a case that is hard to picture, and a tab away its code; new libraries |
 
 Each level is a typeset document that you sign clause by clause. High is one
 document. Mid and Low are one per feature, so a big PR does not become one
@@ -214,11 +214,14 @@ long page:
   on opens its Given, When, Then lines and its proof, and only then can it be
   signed. Where the proof is a test, its file name is a link to that test's
   line in the diff. A behaviour that has a capture shows it under its line.
-  Each feature's diagrams follow its behaviours.
 - **The domain and the system.** High draws the domain's main entities and
-  how they relate, and Mid opens on the parts of the system and what calls
-  what. Both are drawn from `review.json`, mark in colour what the PR adds
-  or changes, and are signed like any clause. Under the map, each entity the
+  how they relate. Mid opens on the parts of the system and what calls what,
+  then the API as a table (each endpoint, where it runs, who calls it, when,
+  and what goes in and out) and the flows: sequence diagrams of the main
+  paths across the parts, and the states an entity goes through. Each
+  feature's own diagrams follow its rules. The map and the parts are drawn
+  from `review.json` and mark in colour what the PR adds or changes. Each of
+  these pictures is signed like any clause. Under the map, each entity the
   PR adds or changes says in a line what it is.
 - **Nothing missing.** Each level ends with a clause that says so. Sign it,
   or request a change that names what is missing. It covers what the level
@@ -437,7 +440,9 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
   "architecture": {
     "caption": "The shop asks the payment service for a refund, and the service asks Stripe.",
     "parts": [ { "name": "Shop", "kind": "page", "change": "changed" }, { "name": "Payments", "kind": "service", "change": "added" }, { "name": "Stripe", "kind": "external", "change": "none" } ],
-    "calls": [ { "from": "Shop", "to": "Payments", "label": "asks for a refund" }, { "from": "Payments", "to": "Stripe", "label": "refunds the charge" } ]
+    "calls": [ { "from": "Shop", "to": "Payments", "label": "asks for a refund" }, { "from": "Payments", "to": "Stripe", "label": "refunds the charge" } ],
+    "endpoints": [ { "name": "POST /api/refunds", "on": "Payments", "change": "added", "by": ["Shop"], "when": "a customer asks for a refund", "takes": "an order id", "gives": "the refund", "feature": "refund" } ],
+    "diagrams": [ { "title": "A refund is paid out", "mermaid": "sequenceDiagram\n  Shop->>Payments: POST /api/refunds: order id\n  Payments->>Stripe: refund the charge\n  Payments-->>Shop: the refund" } ]
   },
   "libraries": [ { "name": "stripe", "version": "17.0.0", "change": "added", "why": "The refund call.", "where": "app/package.json" } ],
   "features": [
@@ -467,6 +472,11 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
   or changes needs a `summary` and the name a feature's `entities` give it.
   Every arrow joins two boxes and has a label of at most five words, every
   box has an arrow, and each picture takes at most 12 boxes.
+- `architecture.endpoints` lists every route, RPC and API operation the PR
+  adds, changes or removes, `[]` when none: `on` and `by` name parts, `when`
+  takes at most 15 words, `takes` and `gives` at most 10.
+  `architecture.diagrams` holds at least one Mermaid diagram with a `title`:
+  the sequence of a main path across the parts, or an entity's states.
 - Every goal, non-goal and rule says where it comes from. `"source"` is
   `stated` (with `from` naming where), `decided` (the author's call, because
   nothing above settles it) or `inferred` (read off the change, written down

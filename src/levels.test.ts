@@ -46,6 +46,8 @@ const SYSTEM = {
   caption: "The shop asks the payment service for refunds.",
   parts: [{ name: "Shop", kind: "page" as const, change: "changed" as const }, { name: "Payments", kind: "service" as const, change: "added" as const }],
   calls: [{ from: "Shop", to: "Payments", label: "asks for a refund" }],
+  endpoints: [{ name: "POST /refunds", on: "Payments", change: "added" as const, by: ["Shop"], when: "a customer asks for a refund", takes: "an order id", gives: "the refund" }],
+  diagrams: [{ title: "A refund is paid out", mermaid: "sequenceDiagram\n  Shop->>Payments: POST /refunds" }],
 };
 const ASK = {
   subject: "refunds",
@@ -184,6 +186,8 @@ describe("levelProblems", () => {
     caption: "The shop asks the payment service for refunds.",
     parts: [{ name: "Shop", kind: "page" as const, change: "changed" as const }, { name: "Payments", kind: "service" as const, change: "added" as const }],
     calls: [{ from: "Shop", to: "Payments", label: "asks for a refund" }],
+    endpoints: SYSTEM.endpoints,
+    diagrams: SYSTEM.diagrams,
     ...over,
   });
   const declares = feature({ entities: [{ name: "Refund", change: "added", summary: "Money sent back." }] });
@@ -239,6 +243,21 @@ describe("levelProblems", () => {
     expect(levelProblems(review({ pr: { repo: "o/r", title: "Refunds", exposure: words(61) }, purpose: { ...review().purpose, sources } }))).toEqual([
       "purpose.sources 1 note: 26 words, and a source's note takes at most 25",
       "pr.exposure: 61 words, and who it reaches takes at most 60",
+    ]);
+  });
+
+  test("the API names where each endpoint runs, who calls it and when", () => {
+    const endpoints = [
+      { name: "POST /refunds", on: "Payments", change: "added", by: ["Shop"], when: "a customer asks for a refund" },
+      { name: "GET /refunds/{id}", on: "Ledger", change: "new", by: ["Shop", "Mobile app"], when: "", feature: "receipts" },
+    ];
+    expect(levelProblems(review({ architecture: { ...SYSTEM, endpoints, diagrams: [] } as Review["architecture"] }))).toEqual([
+      'architecture endpoint GET /refunds/{id}: "on" names the part that serves it, one of architecture.parts',
+      "architecture endpoint GET /refunds/{id}: change is added, changed or removed",
+      'architecture endpoint GET /refunds/{id}: "Mobile app" is not in architecture.parts',
+      'architecture endpoint GET /refunds/{id}: "when" says when it is called',
+      'architecture endpoint GET /refunds/{id}: "receipts" is no feature of this review',
+      "architecture.diagrams: the flows across the parts as sequence diagrams, and how an entity's state changes as a state diagram",
     ]);
   });
 

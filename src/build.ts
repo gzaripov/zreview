@@ -339,6 +339,13 @@ export async function loadReview(path: string, forcePlan = false): Promise<Revie
     if (!(key in (review.pr ?? {}))) throw new ReviewError(`${path}: pr.${key} is required${review.plan ? " even in a plan" : ""}`);
   }
   const problems: string[] = [];
+  const checkDiagram = async (where: string, d: { mermaid?: unknown } | undefined) => {
+    if (typeof d?.mermaid !== "string" || !d.mermaid.trim()) { problems.push(`${where}: needs mermaid, the diagram source`); return; }
+    const error = await diagramError(d.mermaid).catch((e: Error) => {
+      throw new ReviewError(`${path}: cannot check the diagrams — ${e.message}`);
+    });
+    if (error) problems.push(`${where}: Mermaid ${mermaidVersion} cannot parse it — ${error.replaceAll("\n", "\n    ")}`);
+  };
   for (const f of review.features ?? []) {
     for (const key of ["id", "title", "scenario", "description"] as const) {
       if (!(key in f)) throw new ReviewError(`${path}: feature ${f.id ?? "?"} lacks ${key}`);
@@ -366,18 +373,10 @@ export async function loadReview(path: string, forcePlan = false): Promise<Revie
         else if (!("value" in x)) problems.push(`${where} example ${x.title}: needs a value, the serialized instance`);
       });
     }
-    for (const [i, d] of (f.diagrams ?? []).entries()) {
-      const where = `feature ${f.id} diagram ${d?.title || i + 1}`;
-      if (typeof d?.mermaid !== "string" || !d.mermaid.trim()) {
-        problems.push(`${where}: needs mermaid, the diagram source`);
-        continue;
-      }
-      const error = await diagramError(d.mermaid).catch((e: Error) => {
-        throw new ReviewError(`${path}: cannot check the diagrams — ${e.message}`);
-      });
-      if (error) problems.push(`${where}: Mermaid ${mermaidVersion} cannot parse it — ${error.replaceAll("\n", "\n    ")}`);
-    }
+    for (const [i, d] of (f.diagrams ?? []).entries()) await checkDiagram(`feature ${f.id} diagram ${d?.title || i + 1}`, d);
   }
+  const flows = review.architecture?.diagrams;
+  for (const [i, d] of (Array.isArray(flows) ? flows : []).entries()) await checkDiagram(`architecture diagram ${d?.title || i + 1}`, d);
   if (problems.length) throw new ReviewError(`${path}: ${problems.length} problem${problems.length === 1 ? "" : "s"} in the features:\n  ${problems.join("\n  ")}`);
   const levels = levelProblems(review);
   if (levels.length) throw new ReviewError(`${path}: ${levels.length} problem${levels.length === 1 ? "" : "s"} in the levels:\n  ${levels.join("\n  ")}`);

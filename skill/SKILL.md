@@ -173,14 +173,14 @@ reviewer, who signs them clause by clause, in this order:
 - **Mid, how we solve it**, from the user's side and the system's, as a
   product manager would say it. It opens on `purpose.summary`, how this PR
   solves the problem in a sentence or two, `pr.exposure`, who the change
-  reaches, and `architecture`, the system it changes. Then each feature has
-  a page: its `scenario` and its `rules`, how the product behaves, in
-  product words, with no mechanism. `serves` lists the goals a feature or a
-  rule serves.
+  reaches, and `architecture`: the system it changes, its API and its flows.
+  Then each feature has a page: its `scenario` and its `rules`, how the
+  product behaves, in product words, with no mechanism, and its `diagrams`.
+  `serves` lists the goals a feature or a rule serves.
 - **Low, how it behaves and is built**, as a tester would check it. Each
   feature gains `behaviours`, each with the rules it `checks` and its
-  `evidence`. The diagrams are read here, and so is `libraries`: everything
-  the PR adds, upgrades or removes, `[]` when none. The feature's code is a
+  `evidence`. `libraries` is read here too: everything the PR adds,
+  upgrades or removes, `[]` when none. The feature's code is a
   tab away on the same page: its description, entities, files and test
   notes. The reviewer opens it when a clause sends them there, so the
   behaviours have to stand without it.
@@ -203,6 +203,20 @@ is optional.
 - `architecture`: `caption`; `parts`, at most 12, each a `name`, a `kind`
   (`actor`, `page`, `service`, `store` or `external`) and a `change`; and
   `calls`, each a `from`, a `to` and a `label` on what goes over it.
+- `architecture.endpoints`: every HTTP route, RPC and API operation this PR
+  adds, changes or removes, `[]` when none. Each has a `name` as the code
+  spells it (`POST /api/v1/records`, `StartUpload`), `on`, the part that
+  serves it, `by`, the parts that call it, a `change` (`added`, `changed`
+  or `removed`), `when`, the situation it is called in (at most 15 words),
+  `takes` and `gives`, what goes in and what comes back (at most 10 words
+  each, in the map's entity names where they fit), and `feature`, the id of
+  the feature that adds it. The page shows them as one table.
+- `architecture.diagrams`: at least one. A `sequenceDiagram` for each main
+  path across the parts, with the participants named as `parts`: each
+  message names the endpoint and the entity it carries, each reply what
+  comes back, and a `Note over` marks where an entity's state changes. A
+  `stateDiagram-v2` for each entity whose status changes, each transition
+  labelled with what causes it. Each has a `title` that says what it shows.
 
 Every relation and call is one the code makes: a foreign key, an id held,
 a request sent. Names come from the code, with no fictional services. A
