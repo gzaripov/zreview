@@ -99,7 +99,7 @@ and the page degrades to file links.
   the comments you left. The list scrolls on its own, so **Submit review**
   stays in view at the foot. `pr.exposure`, who the change reaches, sits
   under the PR title, cut to three lines until you open it; a review with
-  levels shows it on the High page instead, and lists High, Mid and Low in
+  levels shows it at the top of Mid instead, and lists High, Mid and Low in
   place of the features.
 - **Each feature** is set as one document. The author's words run down a
   text column in the statement typeface, and zreview's own notes sit in the
@@ -192,8 +192,8 @@ read them top down:
 
 | Level | It answers | It holds |
 |---|---|---|
-| **High** | Why does this exist? | a summary, the domain and a map of its entities, who the change reaches, the goals and what is out of scope |
-| **Mid** | What does the product do? | the system the PR changes, then per feature: the scenario and its rules, in product words, and its before/after screenshots |
+| **High** | Why do we need it? | the problem and why it is the right one to solve, a map of the domain's entities, the goals and what is out of scope |
+| **Mid** | How do we solve it? | how the PR solves the problem, who it reaches and the system it changes, then per feature: the scenario and its rules, in product words, and its before/after screenshots |
 | **Low** | How does it behave, and how is it built? | per feature: behaviours and their proof, a capture of a case that is hard to picture, diagrams, and a tab away its code; new libraries |
 
 Each level is a typeset document that you sign clause by clause. High is one
@@ -223,8 +223,8 @@ long page:
 - **Nothing missing.** Each level ends with a clause that says so. Sign it,
   or request a change that names what is missing. It covers what the level
   says outside its clauses, so a rework of that text takes the signature
-  back: at High the summary, the domain, who the change reaches and the
-  sources. At Mid and Low it has a page of its own, The level as a whole,
+  back: at High the sources, at Mid the summary and who the change
+  reaches. At Mid and Low it has a page of its own, The level as a whole,
   and at Low that page also lists the new libraries.
 - **The decision.** A level is approved when every clause is signed, and sent
   back as soon as one carries a request. After a rework, a clause whose
@@ -421,8 +421,10 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
 ```json
 {
   "purpose": {
-    "summary": "Why this PR exists, in a sentence or two.",
-    "domain": "The part of the product it touches, for a reader new to it.",
+    "subject": "refunds",
+    "problem": "A customer who paid twice by mistake has to call support to get the money back.",
+    "why": "Support takes about forty such calls a week, and each refund is done by hand.",
+    "summary": "How this PR solves the problem, in a sentence or two.",
     "map": {
       "caption": "A refund belongs to a paid order.",
       "entities": [ { "name": "Order", "change": "none" }, { "name": "Refund", "change": "added", "summary": "Money sent back for a paid order." } ],
@@ -450,6 +452,11 @@ The `2` fires before any server starts, so a bad invocation never opens a tab.
 }
 ```
 
+- High asks "Why do we need {subject}?": `problem` is what is wrong or
+  missing today and for whom, `why` why it is the right problem to solve,
+  each at most 50 words. `summary`, how the PR solves it, opens Mid together
+  with `pr.exposure`, who the change reaches, in at most 60 words. A source
+  takes a label of at most 12 words and a note of at most 25.
 - A PR too small to have goals says `"purpose": { "absent": "why" }` and is
   read on Mid and Low only.
 - A review with goals needs `purpose.map` and `architecture`, and the build

@@ -47,9 +47,14 @@ const SYSTEM = {
   parts: [{ name: "Shop", kind: "page" as const, change: "changed" as const }, { name: "Payments", kind: "service" as const, change: "added" as const }],
   calls: [{ from: "Shop", to: "Payments", label: "asks for a refund" }],
 };
+const ASK = {
+  subject: "refunds",
+  problem: "A customer who paid twice by mistake has to call support to get the money back.",
+  why: "Support takes about forty such calls a week.",
+};
 const review = (over: Partial<Review> = {}, ...features: Feature[]): Review => ({
   pr: { repo: "o/r", title: "Refunds" },
-  purpose: { summary: "Customers can get refunds.", goals: [{ id: "G1", text: "A customer can undo a payment.", source: "stated", from: "ticket" }], map: MAP },
+  purpose: { ...ASK, summary: "Customers can get refunds.", goals: [{ id: "G1", text: "A customer can undo a payment.", source: "stated", from: "ticket" }], map: MAP },
   architecture: SYSTEM,
   libraries: [],
   features: features.length ? features : [feature()],
@@ -96,7 +101,7 @@ describe("levelProblems", () => {
   });
 
   test("every level has a size it may not outgrow", () => {
-    const long = review({ purpose: { summary: "Refunds.", goals: [{ id: "G1", text: words(31), source: "inferred" }], map: MAP } });
+    const long = review({ purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: words(31), source: "inferred" }], map: MAP } });
     expect(levelProblems(long)).toEqual([`purpose goal G1: 31 words, and a goal takes at most 30`]);
     const rules = Array.from({ length: 8 }, (_, i) => ({ id: `R${i + 1}`, text: "A rule.", source: "inferred" as const }));
     expect(levelProblems(review({}, feature({ rules })))).toEqual([`feature refund: 8 rules, and a feature takes at most 7 — split the feature or merge rules`]);
@@ -220,6 +225,23 @@ describe("levelProblems", () => {
     expect(levelProblems(review({ purpose: { absent: "A bug fix." }, architecture: undefined }, feature({ serves: undefined })))).toEqual([]);
   });
 
+  test("a review with a high level asks why it is needed: a subject, the problem, and why it is the right one", () => {
+    const { subject: _s, problem: _p, why: _w, ...bare } = review().purpose!;
+    expect(levelProblems(review({ purpose: bare }))).toEqual([
+      `purpose.subject: what this PR brings, in a few words, for the page's question "Why do we need …?"`,
+      "purpose.problem: what is wrong or missing today, and for whom",
+      "purpose.why: why this is the right problem to solve",
+    ]);
+  });
+
+  test("who it reaches and the sources stay short", () => {
+    const sources = [{ label: "Ticket PAY-12", read: true, note: words(26) }];
+    expect(levelProblems(review({ pr: { repo: "o/r", title: "Refunds", exposure: words(61) }, purpose: { ...review().purpose, sources } }))).toEqual([
+      "purpose.sources 1 note: 26 words, and a source's note takes at most 25",
+      "pr.exposure: 61 words, and who it reaches takes at most 60",
+    ]);
+  });
+
   test("a PR with no high level draws no domain map", () => {
     const r = review({ purpose: { absent: "A bug fix.", map: map() } }, feature({ serves: undefined }));
     expect(levelProblems(r)).toContain("purpose.map: a PR with no high level has no domain map to draw");
@@ -259,7 +281,7 @@ describe("diffProblems", () => {
 describe("alignment", () => {
   test("it reports what nothing serves, what nothing checks and what is only derived", () => {
     const loose = review(
-      { purpose: { summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }, { id: "G2", text: "Refund in any currency.", source: "inferred" }], map: MAP } },
+      { purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }, { id: "G2", text: "Refund in any currency.", source: "inferred" }], map: MAP } },
       feature({
         rules: [
           { id: "R1", text: "A paid order can be refunded once.", source: "inferred" },
@@ -288,7 +310,7 @@ describe("alignment", () => {
 
   test("a rule serves a goal on its own, whatever its feature serves", () => {
     const own = review(
-      { purpose: { summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }], nonGoals: [{ id: "N1", text: "Partial refunds.", source: "inferred" }], map: MAP } },
+      { purpose: { ...ASK, summary: "Refunds.", goals: [{ id: "G1", text: "Undo a payment.", source: "inferred" }], nonGoals: [{ id: "N1", text: "Partial refunds.", source: "inferred" }], map: MAP } },
       feature({ rules: [{ id: "R1", text: "A refund is always for the whole order.", source: "inferred", serves: ["N1"] }] }),
     );
     expect(levelProblems(own)).toEqual([]);

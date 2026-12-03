@@ -41,7 +41,8 @@ list. Read the pinned `headRefOid`, not the working tree.
 
 Then read the changed entrypoints, their callers, the tests, and any linked
 issue or design. Note how a user reaches the change — API only, internal,
-behind a flag, public, or not at all. That is `pr.exposure`.
+behind a flag, public, or not at all. That is `pr.exposure`, in at most 60
+words.
 
 ## 2. Label the features
 
@@ -160,17 +161,22 @@ reviewer asks to read top-down, or the PR is too big to hold in one head, add
 `purpose` to `review.json`. The page then puts three levels in front of the
 reviewer, who signs them clause by clause, in this order:
 
-- **High, why this exists.** `purpose.summary` and `purpose.domain`, a
-  sentence or two each, then `goals` and `nonGoals`. The page prints
-  `pr.exposure` after the domain as who the change reaches, so write only
-  that there and do not repeat the summary. `purpose.map` draws the domain
-  above the goals. A PR too small to have goals, a bug fix, says
-  `"purpose": { "absent": "why" }`, has no map and is read on two levels.
-- **Mid, what the product does**, as a product manager would say it. It
-  opens on `architecture`, the system this PR changes, then gives each
-  feature a page: its `scenario` and its `rules`, how the product behaves,
-  in product words, with no mechanism. `serves` lists the goals a feature
-  or a rule serves.
+- **High, why we need it.** The page asks "Why do we need …?" with
+  `purpose.subject`, what this PR brings in a few words ("tracing for ML
+  projects"). `purpose.problem` sets the problem up: what is wrong or
+  missing today, and for whom. `purpose.why` says why it is the right
+  problem to solve: who asked, what it costs, what it unblocks. Neither
+  names the solution. Then `purpose.map` draws the domain, and `goals` and
+  `nonGoals` bound it. A PR too small to have goals, a bug fix, says
+  `"purpose": { "absent": "why" }`, has none of these and is read on two
+  levels.
+- **Mid, how we solve it**, from the user's side and the system's, as a
+  product manager would say it. It opens on `purpose.summary`, how this PR
+  solves the problem in a sentence or two, `pr.exposure`, who the change
+  reaches, and `architecture`, the system it changes. Then each feature has
+  a page: its `scenario` and its `rules`, how the product behaves, in
+  product words, with no mechanism. `serves` lists the goals a feature or a
+  rule serves.
 - **Low, how it behaves and is built**, as a tester would check it. Each
   feature gains `behaviours`, each with the rules it `checks` and its
   `evidence`. The diagrams are read here, and so is `libraries`: everything
@@ -207,7 +213,8 @@ naming the ticket, the PR description or the doc. `"decided"` for a call the
 author made because nothing above settles it. `"inferred"` when it is read
 off the change and written down nowhere. The page hands the last two to the
 reviewer as theirs to judge, so never mark a guess as stated. List in
-`purpose.sources` what you read and what you could not.
+`purpose.sources` what you read and what you could not: a `label` of at
+most 12 words and a `note` of at most 25. The page folds them into one line.
 
 **Nothing floats.** A feature or a rule that serves no goal, and a behaviour
 that checks no rule, carries `derived`: why it is here though nothing above

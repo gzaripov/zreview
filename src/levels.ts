@@ -20,6 +20,7 @@ export type Architecture = {
 };
 export type Purpose = {
   absent?: string;
+  subject?: string; problem?: string; why?: string;
   summary?: string; domain?: string; map?: DomainMap;
   goals?: Statement[]; nonGoals?: Statement[];
   sources?: { label: string; url?: string; read: boolean; note?: string }[];
@@ -40,6 +41,7 @@ export const LIMITS = {
   title: 14, step: 25, steps: 7, behaviours: 10,
   flag: 35, why: 35,
   caption: 50, boxes: 12, arrows: 16, label: 5,
+  subject: 8, problem: 50, exposure: 60, sourceLabel: 12, sourceNote: 25,
 };
 
 const PROVENANCE: readonly string[] = ["stated", "decided", "inferred"];
@@ -124,7 +126,13 @@ export function levelProblems(review: Review): string[] {
     if (purpose.goals?.length || purpose.nonGoals?.length) problems.push(`purpose: it is absent or it has goals, not both`);
     if (purpose.map !== undefined) problems.push(`purpose.map: a PR with no high level has no domain map to draw`);
   } else {
-    if (!filled(purpose.summary)) problems.push(`purpose.summary: one or two sentences on why this PR exists`);
+    if (!filled(purpose.subject)) problems.push(`purpose.subject: what this PR brings, in a few words, for the page's question "Why do we need …?"`);
+    budget("purpose.subject", "the subject", purpose.subject, LIMITS.subject);
+    if (!filled(purpose.problem)) problems.push(`purpose.problem: what is wrong or missing today, and for whom`);
+    budget("purpose.problem", "the problem", purpose.problem, LIMITS.problem);
+    if (!filled(purpose.why)) problems.push(`purpose.why: why this is the right problem to solve`);
+    budget("purpose.why", "the why", purpose.why, LIMITS.problem);
+    if (!filled(purpose.summary)) problems.push(`purpose.summary: one or two sentences on how this PR solves the problem`);
     budget("purpose.summary", "the summary", purpose.summary, LIMITS.summary);
     budget("purpose.domain", "the domain", purpose.domain, LIMITS.domain);
     if (!Array.isArray(purpose.goals) || !purpose.goals.length) problems.push(`purpose.goals: at least one goal, or { "absent": "…" } when the PR touches none`);
@@ -141,6 +149,8 @@ export function levelProblems(review: Review): string[] {
     }
     for (const [i, s] of (purpose.sources ?? []).entries()) {
       if (!filled(s?.label) || typeof s?.read !== "boolean") problems.push(`purpose.sources ${i + 1}: a label, and "read": true or false`);
+      budget(`purpose.sources ${i + 1} label`, "a source's label", s?.label, LIMITS.sourceLabel);
+      budget(`purpose.sources ${i + 1} note`, "a source's note", s?.note, LIMITS.sourceNote);
     }
     if (purpose.map === undefined) problems.push(`purpose.map: draw the domain, its main entities and how they relate, as { "caption", "entities", "relations" }`);
     else {
@@ -155,6 +165,7 @@ export function levelProblems(review: Review): string[] {
   }
 
   const absent = !!purpose?.absent;
+  budget("pr.exposure", "who it reaches", review.pr?.exposure, LIMITS.exposure);
   const parents = (list: unknown, where: string) => {
     if (list === undefined) return;
     if (!Array.isArray(list) || !list.length) { problems.push(`${where}: "serves" lists goal or non-goal ids`); return; }

@@ -4,8 +4,8 @@
   const LAYERED = 'purpose' in data;
   const ABSENT = LAYERED && !!data.purpose.absent;
   const LEVELS = !LAYERED ? [] : [
-    { id: '@high', key: 'H', name: 'High', title: 'Why this exists', ask: 'Is this the right thing to build, and are its limits right?' },
-    { id: '@mid', key: 'M', name: 'Mid', title: 'What the product does', ask: 'Is this how the product should work? Is anything missing, or here though nobody asked for it?' },
+    { id: '@high', key: 'H', name: 'High', title: data.purpose.subject ? `Why do we need ${data.purpose.subject}?` : 'Why this exists', ask: 'Is this the right problem to solve, and are its limits right?' },
+    { id: '@mid', key: 'M', name: 'Mid', title: 'How we solve it', ask: 'Is this how the product should work? Is anything missing, or here though nobody asked for it?' },
     { id: '@low', key: 'L', name: 'Low', title: 'How it behaves and is built', ask: 'Would a tester sign this off? Is every rule checked, and does every case check a rule?' },
   ].filter(l => !(ABSENT && l.id === '@high'));
   const CODE = '@code';
@@ -141,7 +141,7 @@
     ? `Plan for ${esc(data.pr.repo)}, not built yet`
     : `<a href="${esc(data.pr.url)}" title="${esc(HEAD_AND_BASE)}">${esc(data.pr.repo)}#${data.pr.number}</a>`;
   const reach = document.getElementById('pr-exposure'), more = document.getElementById('pr-more');
-  reach.innerHTML = LAYERED && !ABSENT ? '' : inl(data.pr.exposure || '');
+  reach.innerHTML = LAYERED ? '' : inl(data.pr.exposure || '');
   const fitReach = () => { more.hidden = !reach.classList.contains('open') && reach.scrollHeight <= reach.clientHeight + 1; };
   more.onclick = () => { more.textContent = reach.classList.toggle('open') ? 'Show less' : 'Show all'; };
   addEventListener('resize', fitReach);
@@ -1000,6 +1000,7 @@
     const high = [], mid = [], low = [];
     if (!ABSENT) {
       const goals = { title: 'Goals', ids: [] }, out = { title: 'Out of scope', ids: [], none: 'None stated.' };
+      if (data.purpose.problem) { const why = { title: 'The problem', ids: [] }; put('@high', why, 'problem', data.purpose, '@high:problem'); high.push(why); }
       if (data.purpose.map) { const dom = { title: 'The domain', ids: [] }; put('@high', dom, 'map', data.purpose.map, '@high:map'); high.push(dom); }
       for (const g of data.purpose.goals || []) put('@high', goals, 'goal', g);
       for (const g of data.purpose.nonGoals || []) put('@high', out, 'non-goal', g);
@@ -1031,11 +1032,11 @@
   const pageIds = (level, part) => part == null ? order[level] || [] : (order[level] || []).filter(id => clausePart.get(id) === part);
   const partName = (part) => { const f = featureOf(part); return f ? `${data.features.indexOf(f) + 1}. ${f.title}` : part === '^' ? 'The system' : 'The level as a whole'; };
   const unserved = new Set(data.alignment?.unserved || []), unchecked = new Set(data.alignment?.unchecked || []);
-  const around = (level) => level === '@high' ? [data.purpose.summary, data.purpose.domain, data.purpose.sources, ...(data.pr.exposure ? [data.pr.exposure] : [])]
-    : level === '@mid' ? data.features.map(f => [f.title, (f.entities || []).map(e => [e.label, e.change, e.summary]), f.screenshots?.caption])
+  const around = (level) => level === '@high' ? [data.purpose.sources]
+    : level === '@mid' ? [data.purpose.summary, data.pr.exposure, data.features.map(f => [f.title, (f.entities || []).map(e => [e.label, e.change, e.summary]), f.screenshots?.caption])]
     : [data.features.map(f => [f.title, f.diagrams]), data.librariesNote];
   const clauseHash = (c) => hashStr(JSON.stringify(
-    c.kind === 'whole' ? [order[c.level], around(c.level)] : c.kind === 'scenario' ? [c.src.scenario, c.src.serves, c.src.derived] : c.src,
+    c.kind === 'whole' ? [order[c.level], around(c.level)] : c.kind === 'scenario' ? [c.src.scenario, c.src.serves, c.src.derived] : c.kind === 'problem' ? [c.src.problem, c.src.why] : c.src,
     (k, v) => k === 'before_src' || k === 'after_src' ? undefined : v));
   const stepWords = (b) => [['Given', b.given], ['When', b.when], ['Then', b.then]]
     .filter(([, list]) => list?.length).map(([kw, list]) => `${kw} ${list.join(', and ')}.`).join(' ');
@@ -1044,8 +1045,9 @@
     : c.kind === 'behaviour' ? `${c.src.title}. ${stepWords(c.src)}`.trim()
     : c.kind === 'library' ? `${c.src.name}${c.src.version ? ` ${c.src.version}` : ''}: ${c.src.why}`
     : c.kind === 'map' || c.kind === 'architecture' ? c.src.caption || ''
+    : c.kind === 'problem' ? [c.src.problem, c.src.why].filter(Boolean).join(' ')
     : c.src.text;
-  const clauseName = (c) => c.kind === 'whole' ? 'The level as a whole' : c.kind === 'map' ? 'The domain map' : c.kind === 'architecture' ? 'The architecture' : c.kind === 'scenario' ? `Scenario of ${c.src.id}` : c.kind === 'library' ? `Library ${c.src.name}` : c.id;
+  const clauseName = (c) => c.kind === 'whole' ? 'The level as a whole' : c.kind === 'problem' ? 'The problem' : c.kind === 'map' ? 'The domain map' : c.kind === 'architecture' ? 'The architecture' : c.kind === 'scenario' ? `Scenario of ${c.src.id}` : c.kind === 'library' ? `Library ${c.src.name}` : c.id;
   const wordsOf = (c) => String((c.kind === 'behaviour' ? c.src.title : c.src.text) || '').trim();
   const quoteOf = (id) => { const c = clauses.get(id); return c && KIND[c.kind] ? inl(wordsOf(c).replace(/[.!?]$/, '')) : esc(id); };
   const nameHtml = (c) => KIND[c.kind] ? inl(wordsOf(c).replace(/([^.!?])$/, '$1.')) : c.kind === 'scenario' ? `The scenario of ${esc(c.src.title)}` : esc(clauseName(c));
@@ -1178,10 +1180,10 @@
   }
   function clauseHtml(id, cur) {
     const c = clauses.get(id), s = c.src, r = rowOf(id), d = r?.d || '', open = id === cur, shut = c.kind === 'behaviour' && !open;
-    const name = KIND[c.kind] || ['scenario', 'map', 'architecture'].includes(c.kind) ? `this ${c.kind}` : clauseName(c), Name = name[0].toUpperCase() + name.slice(1);
+    const name = KIND[c.kind] || ['scenario', 'problem', 'map', 'architecture'].includes(c.kind) ? `this ${c.kind}` : clauseName(c), Name = name[0].toUpperCase() + name.slice(1);
     const text = c.kind === 'behaviour'
       ? `<span class="d4-tx d4-bt">${inl(s.title)}${/[.!?]$/.test(s.title) ? '' : '.'}</span>${s.kind === 'edge' ? ' <span class="d4-case">Edge case.</span>' : s.kind === 'error' ? ' <span class="d4-case">Error case.</span>' : ''}${shut ? '' : stepsHtml(s)}`
-      : `<span class="d4-tx">${c.kind === 'scenario' ? inl(s.scenario || s.title) : c.kind === 'library' ? libHtml(s) : c.kind === 'whole' ? WHOLE[c.level] : c.kind === 'map' || c.kind === 'architecture' ? inl(s.caption || '') : inl(s.text)}</span>`;
+      : `<span class="d4-tx">${c.kind === 'scenario' ? inl(s.scenario || s.title) : c.kind === 'library' ? libHtml(s) : c.kind === 'whole' ? WHOLE[c.level] : c.kind === 'map' || c.kind === 'architecture' ? inl(s.caption || '') : c.kind === 'problem' ? inl(s.problem) : inl(s.text)}</span>${c.kind === 'problem' && s.why ? `<p class="d4-why">${inl(s.why)}</p>` : ''}`;
     const asked = d === 'change' ? `<p class="d4-asked"><b>Change requested.</b> ${esc(r.note)}</p>` : '';
     const ask = c.kind === 'whole' ? 'What is missing, or here though nobody asked for it?' : c.kind === 'scenario' ? 'What should change in this scenario?' : `What should change in ${c.kind === 'library' ? s.name : name}?`;
     const tools = submitted ? ''
@@ -1276,7 +1278,9 @@
     const reach = data.pr.exposure ? `<p class="commentable" data-section="exposure"><span class="d4-id">Who it reaches</span>${inl(data.pr.exposure)}</p>` : '';
     const where = PLAN ? `A plan for ${esc(data.pr.repo)}, not built yet.`
       : `<a href="${esc(data.pr.url)}">${esc(data.pr.repo)}#${data.pr.number}</a>${data.pr.head ? ` at <code>${esc(data.pr.head)}</code>` : ''}${data.pr.base ? `, into <code>${esc(data.pr.base)}</code>` : ''}.`;
-    const lede = level !== '@high' ? '' : `<div class="d4-lede"><p class="commentable" data-section="summary">${inl(p.summary)}</p>${p.domain ? `<p class="commentable" data-section="domain">${inl(p.domain)}</p>` : ''}${reach}${(p.sources || []).map(source).join('')}<p class="d4-src">${where}</p></div>`;
+    const srcs = p.sources || [], unread = srcs.filter(s => !s.read).length;
+    const lede = level === '@high' ? `<div class="d4-lede"><p class="d4-src">${where}</p>${srcs.length ? `<details class="d4-srcs"><summary>${plural(srcs.length - unread, 'source')} read${unread ? `, <b>${unread} not read</b>` : ''}</summary>${srcs.map(source).join('')}</details>` : ''}</div>`
+      : level === '@mid' && part === (PARTS['@mid'][0] === '^' ? '^' : '*') && (p.summary || reach) ? `<div class="d4-lede">${p.summary ? `<p class="commentable" data-section="summary">${inl(p.summary)}</p>` : ''}${reach}</div>` : '';
     const code = level === '@low' && !!f && view === 'code', fv = level === '@low' && f ? viewedCount(f) : null;
     const tab = (to, name, cnt, on) => `<a href="#@low/${esc(f.id)}${to}" target="_self"${on ? ' class="on"' : ''}>${name}<span>${cnt}</span></a>`;
     const views = fv ? `<nav class="d4-views">${tab('', 'Behaviours', `${ids.length - left} of ${ids.length} signed`, !code)}${tab('/code', PLAN ? 'Plan' : 'Code', fv.total ? `${fv.seen} of ${fv.total} viewed` : plural((f.files || []).length, 'file'), code)}</nav>` : '';
@@ -1288,8 +1292,7 @@
     const keys = submitted ? '' : code ? `<ul class="d4-keys">${flipKey}<li><kbd>N</kbd>next unsigned</li><li><kbd>F</kbd>other typeface</li></ul>`
       : `<ul class="d4-keys"><li><kbd>↵</kbd>sign and go on</li><li><kbd>X</kbd>request a change</li><li><kbd>U</kbd>undo</li><li><kbd>J</kbd><kbd>K</kbd>move down, up</li><li><kbd>N</kbd>next unsigned</li>${flipKey}<li><kbd>F</kbd>other typeface</li></ul>`;
     const bar = submitted || !t.open ? '' : `<div class="d4-bar"><button type="button" class="d4-btn" data-act="next">Next unsigned clause <kbd>N</kbd></button><span>${part == null ? `${t.open} of ${t.n} left` : left ? `${left} of ${ids.length} left` : `${plural(t.open, 'clause')} left in ${L.name}`}</span></div>`;
-    const head = f ? `<p class="d4-lv">${L.name} level · ${data.features.indexOf(f) + 1} of ${data.features.length}</p><h1>${esc(f.title)}</h1>`
-      : `<p class="d4-lv">${L.name} level</p><h1>${esc(L.title)}</h1>`;
+    const head = `<h1>${esc(f ? f.title : L.title)}</h1>`;
     return `<div class="d4w"><article class="d4${f ? ' d4-part' : ''}">
       <header class="d4-h">${head}<p class="d4-ask">${code ? `Does the ${PLAN ? 'plan' : 'code'} do what its behaviours say?` : esc(L.ask)}</p>${views}</header>
       ${gate}${lede}

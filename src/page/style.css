@@ -115,6 +115,11 @@ main { padding: 28px 40px 80px; min-width: 0; }
 .d4-lede .d4-src { font: 13.5px/1.45 var(--ui); color: var(--muted); margin-bottom: 4px; }
 .d4-src b { font-weight: 600; color: var(--ok); margin-right: 4px; }
 .d4-src.unread b { color: var(--warn); }
+.d4-srcs { margin: 4px 0 0; font: 13.5px/1.45 var(--ui); color: var(--muted); }
+.d4-srcs summary { width: fit-content; cursor: pointer; }
+.d4-srcs summary b { font-weight: 600; color: var(--warn); }
+.d4-srcs[open] summary { margin-bottom: 8px; }
+.d4-why { margin: 12px 0 0; }
 .d4-front { display: grid; grid-template-columns: minmax(0, var(--doc-col)) minmax(180px, 1fr); gap: 0 28px; padding-top: 12px; border-top: 1px solid var(--line); font: 13.5px/1.45 var(--ui); color: var(--muted); }
 .d4-legend p { margin: 0 0 6px; }
 .d4-legend p.call, .d4-note p.call, .d4-sub.call { border-left: 3px solid var(--warn); padding-left: 10px; color: var(--fg); }
